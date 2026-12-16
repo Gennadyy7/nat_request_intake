@@ -70,9 +70,7 @@ def _is_non_error_status(
 ) -> bool:
     if error_code is None and error_message is None:
         return True
-    return (
-        error_code is not None and error_code in success_codes and error_message is None
-    )
+    return error_code is not None and error_code in success_codes
 
 
 def _find_business_error(root: ET.Element) -> AssomiBusinessError | None:
