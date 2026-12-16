@@ -1,4 +1,9 @@
-from app.features.nat.constants import IntakeSource, IntakeStatus, ValidationErrorCode
+from app.features.nat.constants import (
+    IntakeChannel,
+    IntakeSource,
+    IntakeStatus,
+    ValidationErrorCode,
+)
 from app.features.nat.messages import get_message
 from app.features.nat.repository_records import NatIntakeListRecord
 from app.features.nat.schemas.intake_list import NatIntakeDetail, NatIntakeListItem
@@ -7,6 +12,9 @@ from app.features.nat.schemas.intake_list import NatIntakeDetail, NatIntakeListI
 def to_intake_list_item(record: NatIntakeListRecord) -> NatIntakeListItem:
     intake = record.intake
     error_code = _parse_error_code(intake.error_code)
+    intake_channel = (
+        IntakeChannel.EMAIL if record.is_email_intake else IntakeChannel.WEB
+    )
     return NatIntakeListItem(
         id=intake.id,
         number=intake.number,
@@ -14,6 +22,7 @@ def to_intake_list_item(record: NatIntakeListRecord) -> NatIntakeListItem:
         file_name=intake.file_name,
         status=IntakeStatus(intake.status),
         source=IntakeSource(intake.source),
+        intake_channel=intake_channel,
         code=error_code,
         message=get_message(error_code) if error_code is not None else None,
         batch_id=record.batch_id,

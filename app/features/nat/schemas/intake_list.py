@@ -5,6 +5,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 from app.features.nat.constants import (
     InputColumnName,
+    IntakeChannel,
     IntakeSource,
     IntakeStatus,
     RowErrorCode,
@@ -20,6 +21,7 @@ class NatIntakeListItem(BaseModel):
     file_name: str
     status: IntakeStatus
     source: IntakeSource
+    intake_channel: IntakeChannel
     code: ValidationErrorCode | None = None
     message: str | None = None
     batch_id: UUID | None = None
