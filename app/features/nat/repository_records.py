@@ -34,6 +34,7 @@ class NatIntakeListRecord:
     batch_id: UUID | None
     processing_paused: bool | None
     single_stage_only: bool | None
+    is_email_intake: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +60,7 @@ class NatIntakeMonitoringListRecord:
     result_emailed_at: datetime | None
     rejected_row_count: int
     email_reply_status: str | None
+    is_email_intake: bool
     tasks_total: int | None
     tasks_pending_dispatch: int | None
     tasks_in_progress: int | None

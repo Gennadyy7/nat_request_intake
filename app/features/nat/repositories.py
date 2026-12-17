@@ -53,6 +53,7 @@ from app.features.nat.query_params import (
     SortParams,
 )
 from app.features.nat.repository_query import (
+    _email_message_linked_to_intake,
     batch_sort_column,
     build_assomi_filter_clauses,
     build_batch_filter_clauses,
@@ -153,12 +154,14 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
         offset: int,
     ) -> Sequence[NatIntakeListRecord]:
         clauses = build_intake_filter_clauses(filters)
+        email_linked = _email_message_linked_to_intake().label('is_email_intake')
         statement = (
             select(
                 NatIntake,
                 NatBatch.id,
                 NatBatch.processing_paused,
                 NatBatch.single_stage_only,
+                email_linked,
             )
             .outerjoin(NatBatch, NatBatch.intake_id == NatIntake.id)
             .order_by(order_by_sort_column(intake_sort_column(sort), sort.sort_order))
@@ -174,8 +177,9 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 batch_id=batch_id,
                 processing_paused=processing_paused,
                 single_stage_only=single_stage_only,
+                is_email_intake=bool(is_email_intake),
             )
-            for intake, batch_id, processing_paused, single_stage_only in result.all()
+            for intake, batch_id, processing_paused, single_stage_only, is_email_intake in result.all()
         ]
 
     async def count_monitoring_filtered(
@@ -247,6 +251,7 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 NatBatch.result_emailed_at,
                 rejected_row_count,
                 EmailMessage.reply_status,
+                EmailMessage.id.isnot(None).label('is_email_intake'),
                 tasks_total,
                 tasks_pending_dispatch,
                 tasks_in_progress,
@@ -290,6 +295,7 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 result_emailed_at=result_emailed_at,
                 rejected_row_count=int(rejected_row_count_value),
                 email_reply_status=email_reply_status,
+                is_email_intake=bool(is_email_intake_value),
                 tasks_total=_optional_int(tasks_total_value),
                 tasks_pending_dispatch=_optional_int(tasks_pending_dispatch_value),
                 tasks_in_progress=_optional_int(tasks_in_progress_value),
@@ -321,6 +327,7 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 result_emailed_at,
                 rejected_row_count_value,
                 email_reply_status,
+                is_email_intake_value,
                 tasks_total_value,
                 tasks_pending_dispatch_value,
                 tasks_in_progress_value,
@@ -343,12 +350,14 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
         self,
         intake_id: UUID,
     ) -> NatIntakeListRecord | None:
+        email_linked = _email_message_linked_to_intake().label('is_email_intake')
         statement = (
             select(
                 NatIntake,
                 NatBatch.id,
                 NatBatch.processing_paused,
                 NatBatch.single_stage_only,
+                email_linked,
             )
             .outerjoin(NatBatch, NatBatch.intake_id == NatIntake.id)
             .where(NatIntake.id == intake_id)
@@ -357,12 +366,13 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
         row = result.one_or_none()
         if row is None:
             return None
-        intake, batch_id, processing_paused, single_stage_only = row
+        intake, batch_id, processing_paused, single_stage_only, is_email_intake = row
         return NatIntakeListRecord(
             intake=intake,
             batch_id=batch_id,
             processing_paused=processing_paused,
             single_stage_only=single_stage_only,
+            is_email_intake=bool(is_email_intake),
         )
 
 
