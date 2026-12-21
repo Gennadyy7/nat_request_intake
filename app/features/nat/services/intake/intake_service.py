@@ -26,6 +26,7 @@ from app.features.nat.services.intake.file_gate import (
     validate_non_empty_content,
 )
 from app.features.nat.services.parsing.file_parser import parse_file_content
+from app.features.nat.services.parsing.text_reader import TextDecodeError
 from app.features.nat.services.persistence.batch_persistence import (
     BatchPersistenceService,
 )
@@ -99,7 +100,19 @@ class IntakeService:
                 error_code=empty_error,
             )
 
-        parsed = parse_file_content(content, extension)
+        try:
+            parsed = parse_file_content(content, extension)
+        except TextDecodeError:
+            logger.warning(
+                'File decode failed: sender_email={} file_name={}',
+                sender_email,
+                intake.file_name,
+            )
+            return await self._reject_file(
+                intake,
+                sender_email=sender_email,
+                error_code=ValidationErrorCode.FILE_DECODE_FAILED,
+            )
 
         if not parsed.headers and not parsed.rows:
             return await self._reject_file(
@@ -108,12 +121,13 @@ class IntakeService:
                 error_code=ValidationErrorCode.EMPTY_FILE,
             )
 
-        header_error = validate_headers(parsed.headers)
-        if header_error is not None:
+        header_failure = validate_headers(parsed.headers)
+        if header_failure is not None:
             return await self._reject_file(
                 intake,
                 sender_email=sender_email,
-                error_code=header_error,
+                error_code=ValidationErrorCode.INVALID_HEADERS,
+                details=header_failure.as_details(),
             )
 
         if not parsed.rows:
@@ -372,6 +386,7 @@ class IntakeService:
         *,
         sender_email: EmailStr,
         error_code: ValidationErrorCode,
+        details: dict[str, list[str]] | None = None,
     ) -> IntakeResponse:
         logger.warning(
             'File rejected: sender_email={} file_name={} error_code={}',
@@ -393,6 +408,7 @@ class IntakeService:
             valid_rows=0,
             rejected_rows=0,
             error_code=error_code,
+            details=details,
         )
 
     async def _reject_with_row_errors(
@@ -438,6 +454,7 @@ class IntakeService:
         valid_rows: int,
         rejected_rows: int,
         error_code: ValidationErrorCode | None,
+        details: dict[str, list[str]] | None = None,
     ) -> IntakeResponse:
         return IntakeResponse(
             intake_id=intake_id,
@@ -450,8 +467,35 @@ class IntakeService:
             valid_rows=valid_rows,
             rejected_rows=rejected_rows,
             code=error_code,
-            message=get_message(error_code) if error_code is not None else None,
+            message=_build_message(error_code, details),
+            details=details,
         )
+
+
+_DETAIL_LABELS = (
+    ('missing', 'не хватает'),
+    ('extra', 'лишние'),
+    ('duplicates', 'дубли'),
+)
+
+
+def _build_message(
+    error_code: ValidationErrorCode | None,
+    details: dict[str, list[str]] | None,
+) -> str | None:
+    if error_code is None:
+        return None
+    message = get_message(error_code)
+    if not details:
+        return message
+    parts = [
+        f'{label}: {", ".join("«" + value + "»" for value in details[key])}'
+        for key, label in _DETAIL_LABELS
+        if details.get(key)
+    ]
+    if not parts:
+        return message
+    return f'{message} ({"; ".join(parts)})'
 
 
 def _row_error_code_value(error_code: RowErrorCode) -> str:

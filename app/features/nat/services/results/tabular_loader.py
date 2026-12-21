@@ -6,15 +6,16 @@ from openpyxl import load_workbook
 
 from app.features.nat.constants import AllowedFileExtension
 from app.features.nat.services.parsing.file_parser import resolve_extension
+from app.features.nat.services.parsing.text_reader import decode_text, detect_delimiter
 
 CSV_DELIMITER = ';'
-CSV_ENCODING = 'utf-8-sig'
 EXCEL_MAX_SHEET_NAME_LENGTH = 31
 
 
 def load_csv_rows(path: Path) -> list[list[str]]:
-    text = path.read_text(encoding=CSV_ENCODING)
-    reader = csv.reader(io.StringIO(text), delimiter=CSV_DELIMITER)
+    decoded = decode_text(path.read_bytes())
+    delimiter = detect_delimiter(decoded.text, preferred=CSV_DELIMITER)
+    reader = csv.reader(io.StringIO(decoded.text), delimiter=delimiter)
     return [[str(cell) for cell in row] for row in reader]
 
 
