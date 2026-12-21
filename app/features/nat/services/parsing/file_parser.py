@@ -101,10 +101,13 @@ def _parse_xlsx(content: bytes) -> ParsedFile:
                 value is not None and str(value).strip() for value in data_row
             ):
                 continue
-            row_values = _normalize_row_values(
-                headers,
-                _trim_trailing_empty([_cell_to_str(value) for value in data_row]),
+            row_values = _trim_trailing_empty(
+                [_cell_to_str(value) for value in data_row]
             )
+            # In xlsx, column positions are fixed: missing cells on the right
+            # represent empty values rather than a "short" row.
+            if len(row_values) < len(headers):
+                row_values.extend([''] * (len(headers) - len(row_values)))
             rows.append(_build_parsed_row(headers, row_values))
         return ParsedFile(headers=headers, rows=rows)
     finally:
