@@ -5,9 +5,16 @@ from pathlib import PurePath
 from openpyxl import load_workbook
 
 from app.core.config import settings
+from app.core.logging import get_logger
 from app.features.nat.constants import AllowedFileExtension, InputColumnName
 from app.features.nat.domain.parsed_file import ParsedFile, ParsedRow
-from app.features.nat.services.parsing.text_reader import decode_text, detect_delimiter
+from app.features.nat.services.parsing.text_reader import (
+    detect_delimiter,
+    iter_decoded_texts,
+)
+from app.features.nat.services.validation.header_validator import validate_headers
+
+logger = get_logger(__name__)
 
 
 def parse_file_content(
@@ -16,12 +23,42 @@ def parse_file_content(
 ) -> ParsedFile:
     if extension == AllowedFileExtension.XLSX:
         return _parse_xlsx(content)
+    return _parse_text_content(content)
 
-    decoded = decode_text(content)
+
+def _parse_text_content(content: bytes) -> ParsedFile:
+    """Parse delimited text, anchoring the encoding choice on the header row.
+
+    text_reader ranks encodings by plausibility; the expected column names give a
+    deterministic answer for NAT uploads. The first candidate that produces
+    exactly the expected headers wins. When none does, the best-ranked parse is
+    returned, so rejection details stay unchanged.
+    """
+    best_parsed: ParsedFile | None = None
+    tried_encodings: list[str] = []
+
+    for decoded in iter_decoded_texts(content):
+        parsed = _parse_delimited_text(decoded.text)
+        tried_encodings.append(decoded.encoding)
+        if validate_headers(parsed.headers) is None:
+            logger.debug('Upload decoded: encoding={}', decoded.encoding)
+            return parsed
+        if best_parsed is None:
+            best_parsed = parsed
+
+    assert best_parsed is not None
+    logger.warning(
+        'Upload headers do not match the expected columns: encodings={}',
+        tried_encodings,
+    )
+    return best_parsed
+
+
+def _parse_delimited_text(text: str) -> ParsedFile:
     delimiter = settings.NAT_INPUT_FIELD_SEPARATOR
     if settings.NAT_INPUT_DELIMITER_AUTODETECT:
-        delimiter = detect_delimiter(decoded.text, preferred=delimiter)
-    return _parse_delimited(decoded.text, delimiter)
+        delimiter = detect_delimiter(text, preferred=delimiter)
+    return _parse_delimited(text, delimiter)
 
 
 def _trim_trailing_empty(values: list[str]) -> list[str]:
@@ -45,12 +82,14 @@ def _normalize_row_values(headers: list[str], values: list[str]) -> list[str]:
         if all(not cell.strip() for cell in extra):
             return values[: len(headers)]
         return values
+
     if (
         len(values) == len(headers) - 1
         and headers
         and headers[-1] == InputColumnName.REGION.value
     ):
         return [*values, '']
+
     return values
 
 
@@ -89,6 +128,7 @@ def _parse_xlsx(content: bytes) -> ParsedFile:
         sheet = workbook.active
         if sheet is None:
             return ParsedFile(headers=[], rows=[])
+
         row_iter = sheet.iter_rows(values_only=True)
         header_row = next(row_iter, None)
         if header_row is None:
@@ -109,6 +149,7 @@ def _parse_xlsx(content: bytes) -> ParsedFile:
             if len(row_values) < len(headers):
                 row_values.extend([''] * (len(headers) - len(row_values)))
             rows.append(_build_parsed_row(headers, row_values))
+
         return ParsedFile(headers=headers, rows=rows)
     finally:
         workbook.close()
