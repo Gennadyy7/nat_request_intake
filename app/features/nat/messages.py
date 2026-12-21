@@ -69,6 +69,10 @@ MESSAGES: dict[str, str] = {
         'Загружен файл результата ASSOMI. Ожидается spin-matched CSV с логинами'  # noqa: RUF001
     ),
     ValidationErrorCode.EMPTY_FILE: 'Файл не содержит данных',
+    ValidationErrorCode.FILE_DECODE_FAILED: (
+        'Не удалось прочитать файл: кодировка не поддерживается '  # noqa: RUF001
+        '(ожидается UTF-8 или Windows-1251)'
+    ),
     ValidationErrorCode.TOO_MANY_ROWS: (
         'Превышено максимально допустимое число строк в файле'
     ),

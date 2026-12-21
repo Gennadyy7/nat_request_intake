@@ -31,3 +31,4 @@ class IntakeResponse(BaseModel):
     rejected_rows: int = Field(ge=0)
     code: ValidationErrorCode | None = None
     message: str | None = None
+    details: dict[str, list[str]] | None = None
