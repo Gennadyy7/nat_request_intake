@@ -261,7 +261,10 @@ class ManualSpinMatchService:
                     }
                 ],
                 total_lines=0,
-                matched_count=0,
+                matched_count=None,
                 total_to_match=None,
+                unique_input_count=None,
+                matched_unique_count=None,
+                written_count=None,
             )
         )

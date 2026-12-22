@@ -558,7 +558,7 @@ class NatResultProcessingTask(Base):
         nullable=False,
         default=0,
         server_default=text('0'),
-        comment='Number of lines processed during aggregation',
+        comment='R: lines of the aggregated file fed to SPIN (passed _correct_line)',
     )
 
     error_message: Mapped[str | None] = mapped_column(
@@ -570,13 +570,31 @@ class NatResultProcessingTask(Base):
     matched_count: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True,
-        comment='Number of records matched with SPIN3',
+        comment='M_row: input rows that matched a SPIN3 session (row-level, duplicates counted)',
     )
 
     total_to_match: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True,
-        comment='Total number of records to match with SPIN3',
+        comment='P: rows accepted for matching (parsed to ip/timestamp/region), batch sum',
+    )
+
+    unique_input_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment='U: unique (ip, timestamp) pairs among accepted rows, batch-wide',
+    )
+
+    matched_unique_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment='M_uniq: unique pairs that matched a SPIN3 session, batch-wide',
+    )
+
+    written_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment='W: rows actually written to output files (unique complete sessions), batch-wide',
     )
 
     batch: Mapped[NatBatch] = relationship(

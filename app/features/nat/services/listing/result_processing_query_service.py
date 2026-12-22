@@ -19,6 +19,7 @@ from app.features.nat.schemas.pagination import PaginatedResponse
 from app.features.nat.schemas.result_processing import (
     NatResultProcessingDetail,
     NatResultProcessingListItem,
+    derive_spin_counters,
 )
 from app.features.nat.services.persistence.file_storage import FileStorageService
 
@@ -259,15 +260,26 @@ class ResultProcessingQueryService:
         record: NatResultProcessingListRecord,
     ) -> NatResultProcessingListItem:
         task = record.task
+        parse_dropped_count, skipped_incomplete_count = derive_spin_counters(
+            total_lines=task.total_lines,
+            total_to_match=task.total_to_match,
+            matched_unique_count=task.matched_unique_count,
+            written_count=task.written_count,
+        )
         return NatResultProcessingListItem(
             id=task.id,
             batch_id=task.nat_batch_id,
             intake_number=record.intake_number,
             sender_email=record.sender_email,
             status=NatResultProcessingStatus(task.status),
-            matched_count=task.matched_count,
-            total_to_match=task.total_to_match,
             total_lines=task.total_lines,
+            total_to_match=task.total_to_match,
+            unique_input_count=task.unique_input_count,
+            matched_count=task.matched_count,
+            matched_unique_count=task.matched_unique_count,
+            written_count=task.written_count,
+            parse_dropped_count=parse_dropped_count,
+            skipped_incomplete_count=skipped_incomplete_count,
             error_message=task.error_message,
             created_at=task.created_at,
             completed_at=task.completed_at,

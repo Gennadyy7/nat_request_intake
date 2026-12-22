@@ -260,6 +260,9 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 NatResultProcessingTask.matched_count,
                 NatResultProcessingTask.total_to_match,
                 NatResultProcessingTask.total_lines,
+                NatResultProcessingTask.unique_input_count,
+                NatResultProcessingTask.matched_unique_count,
+                NatResultProcessingTask.written_count,
                 NatResultProcessingTask.error_message,
                 NatResultProcessingTask.completed_at,
                 AssomiTask.status,
@@ -310,6 +313,15 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 result_processing_total_lines=_optional_int(
                     result_processing_total_lines,
                 ),
+                result_processing_unique_input_count=_optional_int(
+                    result_processing_unique_input_count,
+                ),
+                result_processing_matched_unique_count=_optional_int(
+                    result_processing_matched_unique_count,
+                ),
+                result_processing_written_count=_optional_int(
+                    result_processing_written_count,
+                ),
                 result_processing_error_message=result_processing_error_message,
                 result_processing_completed_at=result_processing_completed_at,
                 assomi_status=assomi_status,
@@ -336,6 +348,9 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 result_processing_matched_count,
                 result_processing_total_to_match,
                 result_processing_total_lines,
+                result_processing_unique_input_count,
+                result_processing_matched_unique_count,
+                result_processing_written_count,
                 result_processing_error_message,
                 result_processing_completed_at,
                 assomi_status,
