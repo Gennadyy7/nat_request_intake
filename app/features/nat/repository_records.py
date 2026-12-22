@@ -69,6 +69,9 @@ class NatIntakeMonitoringListRecord:
     result_processing_matched_count: int | None
     result_processing_total_to_match: int | None
     result_processing_total_lines: int | None
+    result_processing_unique_input_count: int | None
+    result_processing_matched_unique_count: int | None
+    result_processing_written_count: int | None
     result_processing_error_message: str | None
     result_processing_completed_at: datetime | None
     assomi_status: str | None

@@ -20,6 +20,7 @@ from app.features.nat.schemas.intake_monitoring import (
     IntakeResultProcessingStats,
     NatIntakeMonitoringListItem,
 )
+from app.features.nat.schemas.result_processing import derive_spin_counters
 from app.features.nat.services.listing.intake_mapping import to_intake_list_item
 
 
@@ -122,11 +123,23 @@ def _build_result_processing_stats(
     if record.result_processing_status is None:
         return None
 
+    total_lines = record.result_processing_total_lines or 0
+    parse_dropped_count, skipped_incomplete_count = derive_spin_counters(
+        total_lines=total_lines,
+        total_to_match=record.result_processing_total_to_match,
+        matched_unique_count=record.result_processing_matched_unique_count,
+        written_count=record.result_processing_written_count,
+    )
     return IntakeResultProcessingStats(
         status=NatResultProcessingStatus(record.result_processing_status),
-        matched_count=record.result_processing_matched_count,
+        total_lines=total_lines,
         total_to_match=record.result_processing_total_to_match,
-        total_lines=record.result_processing_total_lines or 0,
+        unique_input_count=record.result_processing_unique_input_count,
+        matched_count=record.result_processing_matched_count,
+        matched_unique_count=record.result_processing_matched_unique_count,
+        written_count=record.result_processing_written_count,
+        parse_dropped_count=parse_dropped_count,
+        skipped_incomplete_count=skipped_incomplete_count,
         error_message=record.result_processing_error_message,
         completed_at=record.result_processing_completed_at,
     )

@@ -25,9 +25,14 @@ class IntakeNatTaskStats(BaseModel):
 
 class IntakeResultProcessingStats(BaseModel):
     status: NatResultProcessingStatus
-    matched_count: int | None = None
-    total_to_match: int | None = None
     total_lines: int = Field(ge=0)
+    total_to_match: int | None = None
+    unique_input_count: int | None = None
+    matched_count: int | None = None
+    matched_unique_count: int | None = None
+    written_count: int | None = None
+    parse_dropped_count: int | None = None
+    skipped_incomplete_count: int | None = None
     error_message: str | None = None
     completed_at: datetime | None = None
 
