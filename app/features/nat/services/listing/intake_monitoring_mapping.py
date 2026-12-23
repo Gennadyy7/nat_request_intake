@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from app.features.assomi.constants import AssomiTaskStatus
+from app.features.assomi.schemas import derive_assomi_counters
 from app.features.email.constants import EmailReplyStatus
 from app.features.nat.constants import (
     IntakeSource,
@@ -150,14 +151,48 @@ def _build_assomi_stats(
 ) -> IntakeAssomiStats | None:
     if record.assomi_status is None:
         return None
-
+    parse_dropped_count, duplicate_login_rows, domain_collapsed_count = (
+        derive_assomi_counters(
+            total_lines=record.assomi_total_lines,
+            login_row_count=record.assomi_login_row_count,
+            unique_login_count=record.assomi_unique_login_count,
+            unique_local_count=record.assomi_unique_local_count,
+        )
+    )
     return IntakeAssomiStats(
         status=AssomiTaskStatus(record.assomi_status),
         found_count=record.assomi_found_count,
         missing_count=record.assomi_missing_count,
+        total_lines=record.assomi_total_lines,
+        login_row_count=record.assomi_login_row_count,
+        unique_login_count=record.assomi_unique_login_count,
+        unique_local_count=record.assomi_unique_local_count,
+        parse_dropped_count=parse_dropped_count,
+        duplicate_login_rows=duplicate_login_rows,
+        domain_collapsed_count=domain_collapsed_count,
+        spin_written_matches_input=_spin_written_matches_input(record),
         error_message=record.assomi_error_message,
         completed_at=record.assomi_completed_at,
     )
+
+
+def _spin_written_matches_input(
+    record: NatIntakeMonitoringListRecord,
+) -> bool | None:
+    """Cross-stage check verifying W (SPIN written_count) == T (ASSOMI total_lines).
+
+    Returns None for manual_assomi (no actual SPIN stage occurred) or when
+    either operand is unknown. False indicates that files changed between
+    stages (manual intervention, force-restart, or partial file loss).
+    """
+    if record.intake.source == IntakeSource.MANUAL_ASSOMI.value:
+        return None
+    if (
+        record.assomi_total_lines is None
+        or record.result_processing_written_count is None
+    ):
+        return None
+    return record.assomi_total_lines == record.result_processing_written_count
 
 
 def _parse_reply_status(value: str | None) -> EmailReplyStatus | None:

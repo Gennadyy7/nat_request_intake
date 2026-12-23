@@ -113,6 +113,7 @@ class AssomiWorkerService:
             if not tasks:
                 return None
             task = tasks[0]
+
             aggregation_task = await uow.nat_result_processing_tasks.get_by_id(
                 task.aggregation_task_id,
             )
@@ -173,8 +174,8 @@ class AssomiWorkerService:
                 resolved_paths.append(resolved)
 
             try:
-                spin_logins = read_spin_logins_from_files(resolved_paths)
-            except ValueError as exc:
+                read_result = read_spin_logins_from_files(resolved_paths)
+            except (ValueError, OSError) as exc:
                 await uow.assomi_tasks.mark_failed(
                     task.id,
                     error_message=str(exc),
@@ -187,8 +188,13 @@ class AssomiWorkerService:
                     exc,
                 )
                 return 'permanent'
-
+            spin_logins = read_result.logins
             login_set = build_login_set(spin_logins)
+            total_lines = read_result.total_lines
+            login_row_count = read_result.login_row_count
+            unique_login_count = len(set(spin_logins))
+            unique_local_count = len(login_set.local_parts)
+
             output_path = build_assomi_output_path(
                 spin_matched_path=spin_paths[0],
                 assomi_base_dir=settings.ASSOMI_BASE_DIR,
@@ -205,13 +211,22 @@ class AssomiWorkerService:
                     output_path=output_path,
                     found_count=0,
                     missing_count=0,
+                    total_lines=total_lines,
+                    login_row_count=login_row_count,
+                    unique_login_count=unique_login_count,
+                    unique_local_count=unique_local_count,
                 )
                 await maybe_pause_single_stage_batch(uow, task.nat_batch_id)
                 await uow.commit()
                 logger.info(
                     'ASSOMI task completed with empty logins: '
-                    'assomi_task_id={} path={} encoding={}',
+                    'assomi_task_id={} total_lines={} login_rows={} '
+                    'unique_logins={} unique_locals={} path={} encoding={}',
                     task.id,
+                    total_lines,
+                    login_row_count,
+                    unique_login_count,
+                    unique_local_count,
                     output_path,
                     settings.ASSOMI_CSV_ENCODING,
                 )
@@ -220,13 +235,20 @@ class AssomiWorkerService:
             result = await self._assomi_client.fetch_abonents(
                 list(login_set.local_parts)
             )
+
             if isinstance(result, AssomiTransientError):
                 logger.warning(
                     'ASSOMI transient failure: assomi_task_id={} error={}',
                     task.id,
                     result.message,
                 )
+                await uow.assomi_tasks.mark_transient_error(
+                    task.id,
+                    error_message=result.message,
+                )
+                await uow.commit()
                 return 'transient'
+
             if isinstance(result, AssomiPermanentError):
                 await uow.assomi_tasks.mark_failed(
                     task.id,
@@ -240,6 +262,7 @@ class AssomiWorkerService:
                     result.message,
                 )
                 return 'permanent'
+
             if isinstance(result, AssomiSuccess):
                 rows, found_count, missing_count = build_assomi_rows(
                     login_set,
@@ -255,14 +278,24 @@ class AssomiWorkerService:
                     output_path=output_path,
                     found_count=found_count,
                     missing_count=missing_count,
+                    total_lines=total_lines,
+                    login_row_count=login_row_count,
+                    unique_login_count=unique_login_count,
+                    unique_local_count=unique_local_count,
                 )
                 await maybe_pause_single_stage_batch(uow, task.nat_batch_id)
                 await uow.commit()
                 logger.info(
                     'ASSOMI task completed: assomi_task_id={} batch_id={} '
-                    'found={} missing={} code_msg={} retries={} path={} encoding={}',
+                    'total_lines={} login_rows={} unique_logins={} '
+                    'unique_locals={} found={} missing={} code_msg={} '
+                    'retries={} path={} encoding={}',
                     task.id,
                     task.nat_batch_id,
+                    total_lines,
+                    login_row_count,
+                    unique_login_count,
+                    unique_local_count,
                     found_count,
                     missing_count,
                     result.code_msg_used,
@@ -277,4 +310,11 @@ class AssomiWorkerService:
                 task.id,
                 type(result).__name__,
             )
+            await uow.assomi_tasks.mark_transient_error(
+                task.id,
+                error_message=(
+                    f'Unexpected ASSOMI result type: {type(result).__name__}'
+                ),
+            )
+            await uow.commit()
             return 'transient'

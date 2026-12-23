@@ -77,5 +77,9 @@ class NatIntakeMonitoringListRecord:
     assomi_status: str | None
     assomi_found_count: int | None
     assomi_missing_count: int | None
+    assomi_total_lines: int | None
+    assomi_login_row_count: int | None
+    assomi_unique_login_count: int | None
+    assomi_unique_local_count: int | None
     assomi_error_message: str | None
     assomi_completed_at: datetime | None

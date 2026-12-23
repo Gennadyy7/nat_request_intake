@@ -58,13 +58,47 @@ class AssomiTask(Base, TimestampMixin):
     found_count: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True,
-        comment='Number of unique logins found in ASSOMI response',
+        comment=(
+            'Number of unique login local parts found in ASSOMI response '
+            '(local-part level, not rows); '
+            'found_count + missing_count = unique_local_count'
+        ),
     )
 
     missing_count: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True,
-        comment='Number of unique logins missing from ASSOMI response',
+        comment=(
+            'Number of unique login local parts missing from ASSOMI response '
+            '(local-part level, not rows); '
+            'found_count + missing_count = unique_local_count'
+        ),
+    )
+    total_lines: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment=(
+            'T: non-empty CSV rows read from all spin_matched files '
+            '(uploaded file rows for manual ASSOMI); T >= L >= F >= C'
+        ),
+    )
+    login_row_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment='L: rows with non-empty login column among T (duplicates counted)',
+    )
+    unique_login_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment='F: distinct full login strings among L',
+    )
+    unique_local_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment=(
+            'C: distinct login local parts sent to ASSOMI; '
+            'found_count + missing_count = C; equals ASSOMI CSV data row count'
+        ),
     )
 
     completed_at: Mapped[datetime | None] = mapped_column(

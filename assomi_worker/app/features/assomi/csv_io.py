@@ -12,10 +12,31 @@ from app.features.assomi.constants import (
     ASSOMI_OUTPUT_SUFFIX,
     SPIN_MATCHED_PATH_SUFFIX,
 )
+from assomi_worker.app.core.logging import get_logger
 from assomi_worker.app.features.assomi.logins import LoginSet, local_part
 from assomi_worker.app.features.assomi.response_parsing import AssomiAbonent
 
 AssomiCsvEncoding = Literal['utf-8-sig', 'utf-8', 'cp1251']
+
+
+logger = get_logger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class SpinLoginReadResult:
+    """Result of reading spin-matched files.
+
+    logins — column 0 logins with duplicates preserved (L = len(logins));
+    total_lines — T: number of CSV records with at least one non-empty cell
+    (empty-row rule matches the aggregator's count_csv_lines).
+    """
+
+    logins: list[str]
+    total_lines: int
+
+    @property
+    def login_row_count(self) -> int:
+        return len(self.logins)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,29 +81,45 @@ def build_assomi_output_path(*, spin_matched_path: str, assomi_base_dir: str) ->
     return str(PurePath(assomi_base_dir) / output_name)
 
 
-def read_spin_logins_from_files(paths: list[Path]) -> list[str]:
+def read_spin_logins_from_files(paths: list[Path]) -> SpinLoginReadResult:
+    """Read logins and count non-empty CSV records (T) in a single pass.
+
+    Duplicate logins are preserved. Rows with an empty login are counted in T,
+    but excluded from logins. Decoding errors (ValueError) and I/O errors
+    (OSError) are not caught here—they are handled by the worker.
+    """
     logins: list[str] = []
+    total_lines = 0
     for path in paths:
         text = _read_text_with_fallback(path)
         reader = csv.reader(StringIO(text), delimiter=ASSOMI_CSV_DELIMITER)
         for row in reader:
-            if not row:
+            if not any(cell.strip() for cell in row):
                 continue
+            total_lines += 1
             login = row[0].strip()
             if login:
                 logins.append(login)
-    return logins
+    return SpinLoginReadResult(logins=logins, total_lines=total_lines)
 
 
 def build_assomi_rows(
     login_set: LoginSet,
     abonents: tuple[AssomiAbonent, ...],
 ) -> tuple[list[AssomiCsvRow], int, int]:
-    by_local = {
-        local_part(abonent.login): abonent
-        for abonent in abonents
-        if local_part(abonent.login)
-    }
+    by_local: dict[str, AssomiAbonent] = {}
+    for candidate in abonents:
+        key = local_part(candidate.login)
+        if not key:
+            continue
+        if key in by_local:
+            logger.warning(
+                'Duplicate ASSOMI abonent for local part {}: keeping first',
+                key,
+            )
+            continue
+        by_local[key] = candidate
+
     rows: list[AssomiCsvRow] = []
     found = 0
     missing = 0
