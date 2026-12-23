@@ -7,7 +7,11 @@ from app.core.unit_of_work.protocol import UnitOfWorkProtocol
 from app.features.assomi.constants import AssomiTaskStatus
 from app.features.assomi.query_params import AssomiTaskFilters
 from app.features.assomi.repository_records import AssomiTaskListRecord
-from app.features.assomi.schemas import AssomiTaskDetail, AssomiTaskListItem
+from app.features.assomi.schemas import (
+    AssomiTaskDetail,
+    AssomiTaskListItem,
+    derive_assomi_counters,
+)
 from app.features.nat.pagination import PaginationParams, build_paginated_response
 from app.features.nat.query_params import SortParams
 from app.features.nat.schemas.pagination import PaginatedResponse
@@ -100,6 +104,14 @@ class AssomiQueryService:
 
     def _to_list_item(self, record: AssomiTaskListRecord) -> AssomiTaskListItem:
         task = record.task
+        parse_dropped_count, duplicate_login_rows, domain_collapsed_count = (
+            derive_assomi_counters(
+                total_lines=task.total_lines,
+                login_row_count=task.login_row_count,
+                unique_login_count=task.unique_login_count,
+                unique_local_count=task.unique_local_count,
+            )
+        )
         return AssomiTaskListItem(
             id=task.id,
             aggregation_task_id=task.aggregation_task_id,
@@ -109,6 +121,13 @@ class AssomiQueryService:
             status=AssomiTaskStatus(task.status),
             found_count=task.found_count,
             missing_count=task.missing_count,
+            total_lines=task.total_lines,
+            login_row_count=task.login_row_count,
+            unique_login_count=task.unique_login_count,
+            unique_local_count=task.unique_local_count,
+            parse_dropped_count=parse_dropped_count,
+            duplicate_login_rows=duplicate_login_rows,
+            domain_collapsed_count=domain_collapsed_count,
             error_message=task.error_message,
             created_at=task.created_at,
             completed_at=task.completed_at,

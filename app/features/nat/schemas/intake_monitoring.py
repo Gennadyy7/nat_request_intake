@@ -41,6 +41,14 @@ class IntakeAssomiStats(BaseModel):
     status: AssomiTaskStatus
     found_count: int | None = None
     missing_count: int | None = None
+    total_lines: int | None = None
+    login_row_count: int | None = None
+    unique_login_count: int | None = None
+    unique_local_count: int | None = None
+    parse_dropped_count: int | None = None
+    duplicate_login_rows: int | None = None
+    domain_collapsed_count: int | None = None
+    spin_written_matches_input: bool | None = None
     error_message: str | None = None
     completed_at: datetime | None = None
 

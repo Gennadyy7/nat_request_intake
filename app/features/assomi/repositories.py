@@ -102,6 +102,10 @@ class AssomiTaskRepository(SQLAlchemyRepository[AssomiTask, UUID]):
         output_path: str,
         found_count: int,
         missing_count: int,
+        total_lines: int,
+        login_row_count: int,
+        unique_login_count: int,
+        unique_local_count: int,
     ) -> None:
         now = datetime.now(UTC)
         await self._session.execute(
@@ -113,7 +117,28 @@ class AssomiTaskRepository(SQLAlchemyRepository[AssomiTask, UUID]):
                 error_message=None,
                 found_count=found_count,
                 missing_count=missing_count,
+                total_lines=total_lines,
+                login_row_count=login_row_count,
+                unique_login_count=unique_login_count,
+                unique_local_count=unique_local_count,
                 completed_at=now,
+                updated_at=now,
+            )
+        )
+
+    async def mark_transient_error(self, task_id: UUID, *, error_message: str) -> None:
+        """Record the last transient error while keeping the task pending.
+
+        Status, completed_at, output_path and counters are untouched, so the
+        task remains claimable for retry; mark_completed clears error_message
+        on eventual success.
+        """
+        now = datetime.now(UTC)
+        await self._session.execute(
+            update(AssomiTask)
+            .where(AssomiTask.id == task_id)
+            .values(
+                error_message=error_message,
                 updated_at=now,
             )
         )

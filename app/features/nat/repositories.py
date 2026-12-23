@@ -268,6 +268,10 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 AssomiTask.status,
                 AssomiTask.found_count,
                 AssomiTask.missing_count,
+                AssomiTask.total_lines,
+                AssomiTask.login_row_count,
+                AssomiTask.unique_login_count,
+                AssomiTask.unique_local_count,
                 AssomiTask.error_message,
                 AssomiTask.completed_at,
             )
@@ -327,6 +331,10 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 assomi_status=assomi_status,
                 assomi_found_count=_optional_int(assomi_found_count),
                 assomi_missing_count=_optional_int(assomi_missing_count),
+                assomi_total_lines=_optional_int(assomi_total_lines),
+                assomi_login_row_count=_optional_int(assomi_login_row_count),
+                assomi_unique_login_count=_optional_int(assomi_unique_login_count),
+                assomi_unique_local_count=_optional_int(assomi_unique_local_count),
                 assomi_error_message=assomi_error_message,
                 assomi_completed_at=assomi_completed_at,
             )
@@ -356,6 +364,10 @@ class NatIntakeRepository(SQLAlchemyRepository[NatIntake, UUID]):
                 assomi_status,
                 assomi_found_count,
                 assomi_missing_count,
+                assomi_total_lines,
+                assomi_login_row_count,
+                assomi_unique_login_count,
+                assomi_unique_local_count,
                 assomi_error_message,
                 assomi_completed_at,
             ) in result.all()
