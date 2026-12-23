@@ -1,8 +1,8 @@
 """init schema
 
-Revision ID: ec401b45afa2
+Revision ID: 701b6e6596ec
 Revises:
-Create Date: 2026-12-22 21:07:58.903274
+Create Date: 2026-12-24 01:16:03.386769
 
 """
 
@@ -14,7 +14,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = 'ec401b45afa2'
+revision: str = '701b6e6596ec'
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -261,13 +261,37 @@ def upgrade() -> None:
             'found_count',
             sa.Integer(),
             nullable=True,
-            comment='Number of unique logins found in ASSOMI response',
+            comment='Number of unique login local parts found in ASSOMI response (local-part level, not rows); found_count + missing_count = unique_local_count',
         ),
         sa.Column(
             'missing_count',
             sa.Integer(),
             nullable=True,
-            comment='Number of unique logins missing from ASSOMI response',
+            comment='Number of unique login local parts missing from ASSOMI response (local-part level, not rows); found_count + missing_count = unique_local_count',
+        ),
+        sa.Column(
+            'total_lines',
+            sa.Integer(),
+            nullable=True,
+            comment='T: non-empty CSV rows read from all spin_matched files (uploaded file rows for manual ASSOMI); T >= L >= F >= C',
+        ),
+        sa.Column(
+            'login_row_count',
+            sa.Integer(),
+            nullable=True,
+            comment='L: rows with non-empty login column among T (duplicates counted)',
+        ),
+        sa.Column(
+            'unique_login_count',
+            sa.Integer(),
+            nullable=True,
+            comment='F: distinct full login strings among L',
+        ),
+        sa.Column(
+            'unique_local_count',
+            sa.Integer(),
+            nullable=True,
+            comment='C: distinct login local parts sent to ASSOMI; found_count + missing_count = C; equals ASSOMI CSV data row count',
         ),
         sa.Column(
             'completed_at',
