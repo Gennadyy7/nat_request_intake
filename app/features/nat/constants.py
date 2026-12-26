@@ -123,12 +123,12 @@ class NatResultProcessingStatus(StrEnum):
 
 
 class NatStageStatus(StrEnum):
-    """Машинный статус этапа NAT в мониторинге (производный от nat_tasks).
+    """Machine status of a NAT stage for monitoring (derived from nat_tasks).
 
-    Симметричен статусам этапов SPIN (NatResultProcessingStatus) и ASSOMI
-    (AssomiTaskStatus): единое поле status для фронта. Хранится только
-    как производное значение — выводится из счётчиков задач, поэтому
-    всегда консистентен.
+    Symmetric with SPIN (NatResultProcessingStatus) and ASSOMI
+    (AssomiTaskStatus) stage statuses to provide a unified status field
+    for the frontend. Never persisted directly—derived on the fly from
+    task counters, ensuring it is always consistent.
     """
 
     PENDING = 'pending'

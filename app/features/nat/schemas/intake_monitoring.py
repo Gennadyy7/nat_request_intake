@@ -35,12 +35,12 @@ def derive_nat_stage_status(
     completed: int,
     failed: int,
 ) -> NatStageStatus:
-    """Машинный статус этапа NAT из счётчиков задач (источник правды — nat_tasks).
+    """Machine status of a NAT stage derived from task counters (source of truth: nat_tasks).
 
-    pending — ещё ничего не отправлено в NAT; in_progress — этап идёт
-    (есть отправленные или ожидающие отправки задачи); completed / failed /
-    partially_failed — терминальные исходы. Пауза не кодируется: она доступна
-    на уровне заявки (processing_paused / global_processing_paused).
+    pending — nothing has been dispatched to NAT yet; in_progress — the stage is
+    underway (there are tasks in progress or pending dispatch); completed / failed /
+    partially_failed — terminal outcomes. Paused state is not encoded here: it is
+    available at the application level (processing_paused / global_processing_paused).
     """
     if pending_dispatch == total:
         return NatStageStatus.PENDING
