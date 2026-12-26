@@ -122,6 +122,22 @@ class NatResultProcessingStatus(StrEnum):
     FAILED = 'failed'
 
 
+class NatStageStatus(StrEnum):
+    """Машинный статус этапа NAT в мониторинге (производный от nat_tasks).
+
+    Симметричен статусам этапов SPIN (NatResultProcessingStatus) и ASSOMI
+    (AssomiTaskStatus): единое поле status для фронта. Хранится только
+    как производное значение — выводится из счётчиков задач, поэтому
+    всегда консистентен.
+    """
+
+    PENDING = 'pending'
+    IN_PROGRESS = 'in_progress'
+    COMPLETED = 'completed'
+    FAILED = 'failed'
+    PARTIALLY_FAILED = 'partially_failed'
+
+
 class NatAggregationQueueStatus(StrEnum):
     PENDING = 'pending'
     PROCESSING = 'processing'

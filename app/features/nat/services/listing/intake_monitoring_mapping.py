@@ -20,6 +20,7 @@ from app.features.nat.schemas.intake_monitoring import (
     IntakeNatTaskStats,
     IntakeResultProcessingStats,
     NatIntakeMonitoringListItem,
+    derive_nat_stage_status,
 )
 from app.features.nat.schemas.result_processing import derive_spin_counters
 from app.features.nat.services.listing.intake_mapping import to_intake_list_item
@@ -108,6 +109,13 @@ def _build_task_stats(
     completed = record.tasks_completed or 0
     failed = total - pending_dispatch - in_progress - completed
     return IntakeNatTaskStats(
+        status=derive_nat_stage_status(
+            total=total,
+            pending_dispatch=pending_dispatch,
+            in_progress=in_progress,
+            completed=completed,
+            failed=failed,
+        ),
         total=total,
         pending_dispatch=pending_dispatch,
         in_progress=in_progress,

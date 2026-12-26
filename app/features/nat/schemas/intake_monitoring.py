@@ -4,7 +4,10 @@ from pydantic import BaseModel, Field
 
 from app.features.assomi.constants import AssomiTaskStatus
 from app.features.email.constants import EmailReplyStatus
-from app.features.nat.constants import NatResultProcessingStatus
+from app.features.nat.constants import (
+    NatResultProcessingStatus,
+    NatStageStatus,
+)
 from app.features.nat.schemas.intake_list import NatIntakeListItem
 from app.features.nat.schemas.pagination import PaginationMeta
 
@@ -16,11 +19,38 @@ class IntakeFileRowStats(BaseModel):
 
 
 class IntakeNatTaskStats(BaseModel):
+    status: NatStageStatus
     total: int = Field(ge=0)
     pending_dispatch: int = Field(ge=0)
     in_progress: int = Field(ge=0)
     completed: int = Field(ge=0)
     failed: int = Field(ge=0)
+
+
+def derive_nat_stage_status(
+    *,
+    total: int,
+    pending_dispatch: int,
+    in_progress: int,
+    completed: int,
+    failed: int,
+) -> NatStageStatus:
+    """Машинный статус этапа NAT из счётчиков задач (источник правды — nat_tasks).
+
+    pending — ещё ничего не отправлено в NAT; in_progress — этап идёт
+    (есть отправленные или ожидающие отправки задачи); completed / failed /
+    partially_failed — терминальные исходы. Пауза не кодируется: она доступна
+    на уровне заявки (processing_paused / global_processing_paused).
+    """
+    if pending_dispatch == total:
+        return NatStageStatus.PENDING
+    if pending_dispatch + in_progress > 0:
+        return NatStageStatus.IN_PROGRESS
+    if completed == total:
+        return NatStageStatus.COMPLETED
+    if failed == total:
+        return NatStageStatus.FAILED
+    return NatStageStatus.PARTIALLY_FAILED
 
 
 class IntakeResultProcessingStats(BaseModel):
