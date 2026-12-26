@@ -4,7 +4,10 @@ from pydantic import BaseModel, Field
 
 from app.features.assomi.constants import AssomiTaskStatus
 from app.features.email.constants import EmailReplyStatus
-from app.features.nat.constants import NatResultProcessingStatus
+from app.features.nat.constants import (
+    NatResultProcessingStatus,
+    NatStageStatus,
+)
 from app.features.nat.schemas.intake_list import NatIntakeListItem
 from app.features.nat.schemas.pagination import PaginationMeta
 
@@ -16,11 +19,38 @@ class IntakeFileRowStats(BaseModel):
 
 
 class IntakeNatTaskStats(BaseModel):
+    status: NatStageStatus
     total: int = Field(ge=0)
     pending_dispatch: int = Field(ge=0)
     in_progress: int = Field(ge=0)
     completed: int = Field(ge=0)
     failed: int = Field(ge=0)
+
+
+def derive_nat_stage_status(
+    *,
+    total: int,
+    pending_dispatch: int,
+    in_progress: int,
+    completed: int,
+    failed: int,
+) -> NatStageStatus:
+    """Machine status of a NAT stage derived from task counters (source of truth: nat_tasks).
+
+    pending — nothing has been dispatched to NAT yet; in_progress — the stage is
+    underway (there are tasks in progress or pending dispatch); completed / failed /
+    partially_failed — terminal outcomes. Paused state is not encoded here: it is
+    available at the application level (processing_paused / global_processing_paused).
+    """
+    if pending_dispatch == total:
+        return NatStageStatus.PENDING
+    if pending_dispatch + in_progress > 0:
+        return NatStageStatus.IN_PROGRESS
+    if completed == total:
+        return NatStageStatus.COMPLETED
+    if failed == total:
+        return NatStageStatus.FAILED
+    return NatStageStatus.PARTIALLY_FAILED
 
 
 class IntakeResultProcessingStats(BaseModel):

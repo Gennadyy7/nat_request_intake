@@ -122,6 +122,22 @@ class NatResultProcessingStatus(StrEnum):
     FAILED = 'failed'
 
 
+class NatStageStatus(StrEnum):
+    """Machine status of a NAT stage for monitoring (derived from nat_tasks).
+
+    Symmetric with SPIN (NatResultProcessingStatus) and ASSOMI
+    (AssomiTaskStatus) stage statuses to provide a unified status field
+    for the frontend. Never persisted directly—derived on the fly from
+    task counters, ensuring it is always consistent.
+    """
+
+    PENDING = 'pending'
+    IN_PROGRESS = 'in_progress'
+    COMPLETED = 'completed'
+    FAILED = 'failed'
+    PARTIALLY_FAILED = 'partially_failed'
+
+
 class NatAggregationQueueStatus(StrEnum):
     PENDING = 'pending'
     PROCESSING = 'processing'
