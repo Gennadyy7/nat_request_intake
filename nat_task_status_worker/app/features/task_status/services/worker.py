@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
+from uuid import UUID
 
 from app.core.unit_of_work.protocol import UnitOfWorkProtocol
 from app.features.nat.models import NatTask
@@ -30,6 +31,7 @@ class WorkerCycleStats:
     poll_transient_errors: int = 0
     dispatch_permanent_errors: int = 0
     poll_permanent_errors: int = 0
+    in_flight: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,9 +54,9 @@ class NatTaskStatusWorkerService:
 
     async def run_once(self) -> WorkerCycleStats:
         logger.info('NAT task status worker cycle started')
-        batch_limit = self._batch_limit()
-        dispatch_stats = await self._process_dispatch_queue(batch_limit)
-        poll_stats = await self._process_poll_queue(batch_limit)
+        in_flight = await self._count_in_flight()
+        dispatch_stats = await self._process_dispatch_queue(self._dispatch_limit())
+        poll_stats = await self._process_poll_queue(self._poll_limit())
         stats = WorkerCycleStats(
             dispatched=dispatch_stats.dispatched,
             polled=poll_stats.polled,
@@ -62,11 +64,13 @@ class NatTaskStatusWorkerService:
             poll_transient_errors=poll_stats.poll_transient_errors,
             dispatch_permanent_errors=dispatch_stats.dispatch_permanent_errors,
             poll_permanent_errors=poll_stats.poll_permanent_errors,
+            in_flight=in_flight,
         )
         logger.info(
-            'NAT task status worker cycle finished: dispatched={} polled={} '
-            'dispatch_transient_errors={} poll_transient_errors={} '
+            'NAT task status worker cycle finished: in_flight={} dispatched={} '
+            'polled={} dispatch_transient_errors={} poll_transient_errors={} '
             'dispatch_permanent_errors={} poll_permanent_errors={}',
+            stats.in_flight,
             stats.dispatched,
             stats.polled,
             stats.dispatch_transient_errors,
@@ -76,9 +80,22 @@ class NatTaskStatusWorkerService:
         )
         return stats
 
-    def _batch_limit(self) -> int | None:
+    async def _count_in_flight(self) -> int:
+        async with unit_of_work() as uow:
+            return await uow.nat_tasks.count_in_flight()
+
+    def _dispatch_limit(self) -> int | None:
         if settings.NAT_TASK_STATUS_WORKER_PROCESS_ALL_NON_TERMINAL:
             return None
+        if settings.NAT_TASK_STATUS_WORKER_DISPATCH_LIMIT is not None:
+            return settings.NAT_TASK_STATUS_WORKER_DISPATCH_LIMIT
+        return settings.NAT_TASK_STATUS_WORKER_BATCH_LIMIT
+
+    def _poll_limit(self) -> int | None:
+        if settings.NAT_TASK_STATUS_WORKER_PROCESS_ALL_NON_TERMINAL:
+            return None
+        if settings.NAT_TASK_STATUS_WORKER_POLL_LIMIT is not None:
+            return settings.NAT_TASK_STATUS_WORKER_POLL_LIMIT
         return settings.NAT_TASK_STATUS_WORKER_BATCH_LIMIT
 
     async def _process_dispatch_queue(
@@ -89,10 +106,11 @@ class NatTaskStatusWorkerService:
         dispatch_transient_errors = 0
         dispatch_permanent_errors = 0
         processed = 0
+        attempted: set[UUID] = set()
         while True:
             if batch_limit is not None and processed >= batch_limit:
                 break
-            outcome = await self._dispatch_one_task()
+            outcome = await self._dispatch_one_task(attempted)
             if outcome is None:
                 break
             processed += 1
@@ -117,10 +135,11 @@ class NatTaskStatusWorkerService:
         poll_transient_errors = 0
         poll_permanent_errors = 0
         processed = 0
+        polled_ids: set[UUID] = set()
         while True:
             if batch_limit is not None and processed >= batch_limit:
                 break
-            outcome = await self._poll_one_task()
+            outcome = await self._poll_one_task(polled_ids)
             if outcome is None:
                 break
             processed += 1
@@ -137,12 +156,21 @@ class NatTaskStatusWorkerService:
             poll_permanent_errors=poll_permanent_errors,
         )
 
-    async def _dispatch_one_task(self) -> TaskOutcome | None:
+    async def _dispatch_one_task(self, attempted: set[UUID]) -> TaskOutcome | None:
         async with unit_of_work() as uow:
-            tasks = await uow.nat_tasks.claim_for_dispatch(1)
+            tasks = await uow.nat_tasks.claim_for_dispatch(
+                1,
+                max_in_flight=settings.NAT_TASK_STATUS_WORKER_MAX_IN_FLIGHT,
+            )
             if not tasks:
                 return None
             task = tasks[0]
+            # A transient failure leaves the row claimable; without this guard
+            # the phase would re-send the same task immediately, bursting
+            # duplicates against a degraded NAT. Retry happens next cycle.
+            if task.id in attempted:
+                return None
+            attempted.add(task.id)
             result = await self._nat_client.send_task(task)
             if isinstance(result, NatWebApiSuccess):
                 await uow.nat_tasks.update_after_send(
@@ -177,12 +205,18 @@ class NatTaskStatusWorkerService:
             )
             return 'transient'
 
-    async def _poll_one_task(self) -> TaskOutcome | None:
+    async def _poll_one_task(self, polled_ids: set[UUID]) -> TaskOutcome | None:
         async with unit_of_work() as uow:
             tasks = await uow.nat_tasks.claim_for_poll(1)
             if not tasks:
                 return None
             task = tasks[0]
+            # With fewer in-flight tasks than the poll limit the same row is
+            # re-claimed every iteration; poll each task at most once per cycle
+            # instead of amplifying status calls against the NAT API.
+            if task.id in polled_ids:
+                return None
+            polled_ids.add(task.id)
             if task.nat_request_id is None:
                 logger.error(
                     'Poll queue task missing nat_request_id: task_id={}',

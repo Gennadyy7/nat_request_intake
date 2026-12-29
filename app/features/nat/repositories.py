@@ -989,7 +989,11 @@ class NatTaskRepository(SQLAlchemyRepository[NatTask, UUID]):
         task, intake_number = row
         return NatTaskListRecord(task=task, intake_number=int(intake_number))
 
-    async def claim_for_dispatch(self, limit: int | None) -> Sequence[NatTask]:
+    async def claim_for_dispatch(
+        self,
+        limit: int | None,
+        max_in_flight: int | None = None,
+    ) -> Sequence[NatTask]:
         statement = (
             select(NatTask)
             .join(NatBatch, NatTask.batch_id == NatBatch.id)
@@ -1004,12 +1008,35 @@ class NatTaskRepository(SQLAlchemyRepository[NatTask, UUID]):
             .order_by(NatTask.created_at.asc())
             .with_for_update(skip_locked=True)
         )
+        if max_in_flight is not None:
+            # Gate shares the claim transaction snapshot. Paused batches keep
+            # their non-terminal tasks counted: they still load the NAT side.
+            in_flight_count = (
+                select(func.count())
+                .select_from(NatTask)
+                .where(NatTask.status.in_(NON_TERMINAL_NAT_STATUSES))
+                .scalar_subquery()
+            )
+            statement = statement.where(in_flight_count < max_in_flight)
         if limit is not None:
             statement = statement.limit(limit)
         result = await self._session.execute(statement)
         return list(result.scalars().all())
 
+    async def count_in_flight(self) -> int:
+        statement = (
+            select(func.count())
+            .select_from(NatTask)
+            .where(NatTask.status.in_(NON_TERMINAL_NAT_STATUSES))
+        )
+        result = await self._session.execute(statement)
+        return int(result.scalar_one())
+
     async def claim_for_poll(self, limit: int | None) -> Sequence[NatTask]:
+        # Pause predicates are intentionally absent: per NatBatch/NatGlobalProcessing
+        # semantics, polling of already sent tasks continues while paused.
+        # Least-recently-updated first prevents head-of-line starvation when
+        # in-flight count exceeds the per-cycle poll limit.
         statement = (
             select(NatTask)
             .join(NatBatch, NatTask.batch_id == NatBatch.id)
@@ -1018,7 +1045,7 @@ class NatTaskRepository(SQLAlchemyRepository[NatTask, UUID]):
                 NatTask.status.in_(NON_TERMINAL_NAT_STATUSES),
                 NatIntake.source == IntakeSource.NAT.value,
             )
-            .order_by(NatTask.created_at.asc())
+            .order_by(NatTask.updated_at.asc(), NatTask.created_at.asc())
             .with_for_update(skip_locked=True)
         )
         if limit is not None:

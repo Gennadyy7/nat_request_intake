@@ -9,6 +9,7 @@ import uvicorn
 from nat_task_status_worker.app.core.config import settings
 from nat_task_status_worker.app.core.database import db_manager, init_db
 from nat_task_status_worker.app.core.logging import get_logger, setup_logging
+from nat_task_status_worker.app.features.task_status.backoff import BackoffController
 from nat_task_status_worker.app.features.task_status.nat_webapi_client import (
     NatWebApiClient,
 )
@@ -21,19 +22,49 @@ logger = get_logger(__name__)
 
 
 async def _worker_loop(worker_service: NatTaskStatusWorkerService) -> None:
-    interval = settings.NAT_TASK_STATUS_WORKER_POLL_INTERVAL_SECONDS
+    controller = BackoffController(
+        base_seconds=float(settings.NAT_TASK_STATUS_WORKER_POLL_INTERVAL_SECONDS),
+        ceiling_seconds=float(
+            settings.NAT_TASK_STATUS_WORKER_MAX_POLL_INTERVAL_SECONDS
+        ),
+    )
     while True:
         try:
-            await worker_service.run_once()
+            stats = await worker_service.run_once()
         except Exception:
             logger.exception('NAT task status worker cycle failed')
-        await asyncio.sleep(interval)
+            controller.on_cycle(transient_errors=1)
+        else:
+            controller.on_cycle(
+                transient_errors=(
+                    stats.dispatch_transient_errors + stats.poll_transient_errors
+                )
+            )
+        logger.debug('NAT worker next cycle interval: {}s', controller.current_seconds)
+        await asyncio.sleep(controller.current_seconds)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info('NAT task status worker starting up')
     init_db()
+
+    if not settings.NAT_TASK_STATUS_WORKER_PROCESS_ALL_NON_TERMINAL:
+        poll_limit = (
+            settings.NAT_TASK_STATUS_WORKER_POLL_LIMIT
+            if settings.NAT_TASK_STATUS_WORKER_POLL_LIMIT is not None
+            else settings.NAT_TASK_STATUS_WORKER_BATCH_LIMIT
+        )
+        if (
+            poll_limit is not None
+            and poll_limit < settings.NAT_TASK_STATUS_WORKER_MAX_IN_FLIGHT
+        ):
+            logger.warning(
+                'NAT worker poll limit ({}) is below MAX_IN_FLIGHT ({}): '
+                'polling all in-flight tasks will take more than one cycle',
+                poll_limit,
+                settings.NAT_TASK_STATUS_WORKER_MAX_IN_FLIGHT,
+            )
 
     nat_client = NatWebApiClient()
     worker_service = NatTaskStatusWorkerService(nat_client)

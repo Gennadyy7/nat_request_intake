@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     NAT_TASK_STATUS_WORKER_POLL_INTERVAL_SECONDS: int = Field(ge=1)
     NAT_TASK_STATUS_WORKER_PROCESS_ALL_NON_TERMINAL: bool
     NAT_TASK_STATUS_WORKER_BATCH_LIMIT: int | None = Field(default=None, ge=1)
+    # Hard cap on tasks in non-terminal NAT statuses; enforced even when
+    # PROCESS_ALL_NON_TERMINAL=true. Soft under multi-instance deployment:
+    # concurrent workers may overshoot by at most (instances - 1).
+    NAT_TASK_STATUS_WORKER_MAX_IN_FLIGHT: int = Field(default=5, ge=1)
+    # Per-cycle quotas; None falls back to the legacy BATCH_LIMIT.
+    NAT_TASK_STATUS_WORKER_DISPATCH_LIMIT: int | None = Field(default=None, ge=1)
+    NAT_TASK_STATUS_WORKER_POLL_LIMIT: int | None = Field(default=None, ge=1)
+    # AIMD ceiling for the worker loop interval on transient NAT failures.
+    NAT_TASK_STATUS_WORKER_MAX_POLL_INTERVAL_SECONDS: int = Field(default=300, ge=1)
 
     NAT_WEBAPI_URL: str
     NAT_USER: str
@@ -71,10 +80,27 @@ class Settings(BaseSettings):
     def validate_batch_limit(self) -> Self:
         if self.NAT_TASK_STATUS_WORKER_PROCESS_ALL_NON_TERMINAL:
             return self
-        if self.NAT_TASK_STATUS_WORKER_BATCH_LIMIT is None:
+        needs_legacy_fallback = (
+            self.NAT_TASK_STATUS_WORKER_DISPATCH_LIMIT is None
+            or self.NAT_TASK_STATUS_WORKER_POLL_LIMIT is None
+        )
+        if needs_legacy_fallback and self.NAT_TASK_STATUS_WORKER_BATCH_LIMIT is None:
             raise ValueError(
                 'NAT_TASK_STATUS_WORKER_BATCH_LIMIT is required when '
-                'NAT_TASK_STATUS_WORKER_PROCESS_ALL_NON_TERMINAL=false'
+                'NAT_TASK_STATUS_WORKER_PROCESS_ALL_NON_TERMINAL=false '
+                'and DISPATCH_LIMIT/POLL_LIMIT are not both set'
+            )
+        return self
+
+    @model_validator(mode='after')
+    def validate_backoff_ceiling(self) -> Self:
+        if (
+            self.NAT_TASK_STATUS_WORKER_MAX_POLL_INTERVAL_SECONDS
+            < self.NAT_TASK_STATUS_WORKER_POLL_INTERVAL_SECONDS
+        ):
+            raise ValueError(
+                'NAT_TASK_STATUS_WORKER_MAX_POLL_INTERVAL_SECONDS must be '
+                'greater than or equal to NAT_TASK_STATUS_WORKER_POLL_INTERVAL_SECONDS'
             )
         return self
 
