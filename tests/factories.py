@@ -5,11 +5,13 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.features.assomi.models import AssomiTask
 from app.features.nat.models import (
     GLOBAL_PROCESSING_SINGLETON_ID,
     NatBatch,
     NatGlobalProcessing,
     NatIntake,
+    NatResultProcessingTask,
     NatTask,
 )
 
@@ -80,6 +82,44 @@ async def make_task(
         error_message=error_message,
         created_at=created_at,
         updated_at=updated_at,
+    )
+    session.add(task)
+    await session.flush()
+    return task
+
+
+async def make_result_processing_task(
+    session: AsyncSession,
+    batch: NatBatch,
+    *,
+    status: str = 'completed',
+    output_files: list[dict[str, object]] | None = None,
+) -> NatResultProcessingTask:
+    task = NatResultProcessingTask(
+        id=uuid4(),
+        nat_batch_id=batch.id,
+        status=status,
+        output_files=output_files if output_files is not None else [],
+    )
+    session.add(task)
+    await session.flush()
+    return task
+
+
+async def make_assomi_task(
+    session: AsyncSession,
+    batch: NatBatch,
+    aggregation_task: NatResultProcessingTask,
+    *,
+    status: str = 'completed',
+    output_path: str | None = None,
+) -> AssomiTask:
+    task = AssomiTask(
+        id=uuid4(),
+        aggregation_task_id=aggregation_task.id,
+        nat_batch_id=batch.id,
+        status=status,
+        output_path=output_path,
     )
     session.add(task)
     await session.flush()

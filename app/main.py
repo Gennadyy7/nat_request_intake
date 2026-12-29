@@ -1,8 +1,10 @@
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Response, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi_keycloak_middleware import setup_keycloak_middleware
 from sqlalchemy import text
 import uvicorn
@@ -18,6 +20,13 @@ from app.core.csp import (
 from app.core.database import db_manager
 from app.core.keycloak import get_keycloak_config, map_user
 from app.core.logging import get_logger, setup_logging
+from app.features.nat.services.results.execution import (
+    BuildBusyError,
+    BuildTimeoutError,
+    BuildUnavailableError,
+    shutdown_build_executor,
+    sweep_stale_results,
+)
 
 setup_logging()
 logger = get_logger(__name__)
@@ -27,9 +36,13 @@ logger = get_logger(__name__)
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info('Application starting up')
     db_manager.init()
+    swept = await asyncio.to_thread(sweep_stale_results)
+    if swept:
+        logger.info('Swept stale result artifacts: count={}', swept)
     try:
         yield
     finally:
+        await shutdown_build_executor()
         await db_manager.close()
         logger.info('Application shutting down')
 
@@ -87,6 +100,37 @@ app.add_middleware(
 
 _api_prefix = '' if settings.APP_ROOT_PATH else '/api'
 app.include_router(api_router, prefix=_api_prefix)
+
+
+@app.exception_handler(BuildBusyError)
+async def build_busy_handler(request: Request, exc: BuildBusyError) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={'detail': 'Result build slot is busy, retry later'},
+        headers={'Retry-After': '30'},
+    )
+
+
+@app.exception_handler(BuildUnavailableError)
+async def build_unavailable_handler(
+    request: Request,
+    exc: BuildUnavailableError,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={'detail': 'Result build worker is unavailable, retry later'},
+        headers={'Retry-After': '30'},
+    )
+
+
+@app.exception_handler(BuildTimeoutError)
+async def build_timeout_handler(
+    request: Request, exc: BuildTimeoutError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+        content={'detail': 'Result build exceeded its time budget'},
+    )
 
 
 @app.get('/')

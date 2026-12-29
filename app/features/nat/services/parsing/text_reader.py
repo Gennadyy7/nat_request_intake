@@ -63,6 +63,39 @@ def decode_text(content: bytes) -> DecodedText:
     raise TextDecodeError('Unable to decode file content')
 
 
+def detect_encoding(content: bytes) -> str:
+    """Encoding name for streaming decoding, ranked like iter_decoded_texts.
+
+    Accepts a prefix sample: unicode validity is checked with an incremental
+    decoder so a sample cut mid-character does not reject UTF-8.
+    """
+    if not content:
+        return 'utf-8'
+    if content.startswith(_BOM_UTF32):
+        return 'utf-32'
+    if content.startswith(_BOM_UTF16):
+        return 'utf-16'
+    for encoding in _UNICODE_ENCODINGS:
+        decoder = codecs.getincrementaldecoder(encoding)()
+        try:
+            decoder.decode(content, final=False)
+        except UnicodeDecodeError:
+            continue
+        return encoding
+    sample = content[:_SCORE_SAMPLE_BYTES]
+    ranked: list[tuple[int, int, str]] = []
+    for order, encoding in enumerate(_LEGACY_ENCODINGS):
+        try:
+            decoded_sample = sample.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        ranked.append((-_score_sample(decoded_sample), order, encoding))
+    ranked.sort()
+    if ranked:
+        return ranked[0][2]
+    raise TextDecodeError('Unable to decode file content')
+
+
 def iter_decoded_texts(content: bytes) -> Iterator[DecodedText]:
     """Yield decoding candidates, best guess first.
 

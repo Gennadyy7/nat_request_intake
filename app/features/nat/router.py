@@ -249,6 +249,12 @@ async def get_intake(
         status.HTTP_409_CONFLICT: {
             'description': 'Intake pipeline is not terminally completed yet',
         },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            'description': 'Result build slot is busy or worker unavailable (Retry-After)',
+        },
+        status.HTTP_504_GATEWAY_TIMEOUT: {
+            'description': 'Result build exceeded its time budget',
+        },
     },
 )
 async def download_intake_results(

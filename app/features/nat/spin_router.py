@@ -223,6 +223,12 @@ async def get_result_processing(
         status.HTTP_409_CONFLICT: {
             'description': 'Result processing is not completed yet',
         },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            'description': 'Result build slot is busy or worker unavailable (Retry-After)',
+        },
+        status.HTTP_504_GATEWAY_TIMEOUT: {
+            'description': 'Result build exceeded its time budget',
+        },
     },
 )
 async def download_aggregated_file(
@@ -249,6 +255,12 @@ async def download_aggregated_file(
         },
         status.HTTP_409_CONFLICT: {
             'description': 'Result processing is not completed yet',
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            'description': 'Result build slot is busy or worker unavailable (Retry-After)',
+        },
+        status.HTTP_504_GATEWAY_TIMEOUT: {
+            'description': 'Result build exceeded its time budget',
         },
     },
 )

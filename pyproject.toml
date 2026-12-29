@@ -90,6 +90,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "integration: requires Docker (disposable PostgreSQL container)",
+    "slow: large-scale build test (minutes)",
 ]
 
 [tool.mypy]

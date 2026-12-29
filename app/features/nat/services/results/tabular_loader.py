@@ -1,46 +1,62 @@
+"""Streaming row loaders for result artifacts.
+
+Rows are yielded one at a time so workbook builds never hold a whole stage
+in memory. Encoding is detected from a prefix sample; the delimiter is
+sniffed from the head of the decoded stream.
+"""
+
+from collections.abc import Iterator, Sequence
 import csv
-import io
 from pathlib import Path
 
 from openpyxl import load_workbook
 
 from app.features.nat.constants import AllowedFileExtension
 from app.features.nat.services.parsing.file_parser import resolve_extension
-from app.features.nat.services.parsing.text_reader import decode_text, detect_delimiter
+from app.features.nat.services.parsing.text_reader import (
+    detect_delimiter,
+    detect_encoding,
+)
 
 CSV_DELIMITER = ';'
 EXCEL_MAX_SHEET_NAME_LENGTH = 31
+_ENCODING_SAMPLE_BYTES = 65536
+_SNIFF_CHARS = 65536
 
 
-def load_csv_rows(path: Path) -> list[list[str]]:
-    decoded = decode_text(path.read_bytes())
-    delimiter = detect_delimiter(decoded.text, preferred=CSV_DELIMITER)
-    reader = csv.reader(io.StringIO(decoded.text), delimiter=delimiter)
-    return [[str(cell) for cell in row] for row in reader]
+def iter_csv_rows(path: Path) -> Iterator[list[str]]:
+    with path.open('rb') as raw:
+        sample = raw.read(_ENCODING_SAMPLE_BYTES)
+    encoding = detect_encoding(sample)
+    with path.open('r', encoding=encoding, newline='') as handle:
+        head = handle.read(_SNIFF_CHARS)
+        delimiter = detect_delimiter(head, preferred=CSV_DELIMITER)
+        handle.seek(0)
+        for row in csv.reader(handle, delimiter=delimiter):
+            yield [str(cell) for cell in row]
 
 
-def load_application_rows(path: Path, *, original_filename: str) -> list[list[str]]:
+def iter_application_rows(path: Path, *, original_filename: str) -> Iterator[list[str]]:
     extension = resolve_extension(original_filename)
     if extension == AllowedFileExtension.XLSX:
-        return _load_xlsx_rows(path)
-    return load_csv_rows(path)
+        yield from _iter_xlsx_rows(path)
+        return
+    yield from iter_csv_rows(path)
 
 
-def merge_csv_parts(paths: list[Path]) -> list[list[str]]:
-    if not paths:
-        return []
-    merged: list[list[str]] = []
+def iter_merged_parts(paths: Sequence[Path]) -> Iterator[list[str]]:
+    # Preserves the historical merge semantics: the first non-empty part keeps
+    # its first row, every later part drops its first row (assumed header).
     header_taken = False
     for path in paths:
-        rows = load_csv_rows(path)
-        if not rows:
+        rows = iter_csv_rows(path)
+        first = next(rows, None)
+        if first is None:
             continue
         if not header_taken:
-            merged.extend(rows)
             header_taken = True
-            continue
-        merged.extend(rows[1:])
-    return merged
+            yield first
+        yield from rows
 
 
 def sanitize_sheet_title(title: str, *, used_titles: set[str]) -> str:
@@ -60,18 +76,16 @@ def sanitize_sheet_title(title: str, *, used_titles: set[str]) -> str:
         suffix_index += 1
 
 
-def _load_xlsx_rows(path: Path) -> list[list[str]]:
+def _iter_xlsx_rows(path: Path) -> Iterator[list[str]]:
     workbook = load_workbook(filename=path, read_only=True, data_only=True)
     try:
         sheet = workbook.active
         if sheet is None:
-            return []
-        rows: list[list[str]] = []
+            return
         for data_row in sheet.iter_rows(values_only=True):
             if data_row is None:
                 continue
-            rows.append([_cell_to_str(value) for value in data_row])
-        return rows
+            yield [_cell_to_str(value) for value in data_row]
     finally:
         workbook.close()
 

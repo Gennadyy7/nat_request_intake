@@ -70,6 +70,12 @@ class IntakeResultsService:
         ):
             return IntakeResultsResolveResult(status='not_ready')
 
+        # Release the pooled DB connection before the heavy build phase.
+        # Safe only because the builder reads loaded column attributes
+        # (expire_on_commit=False); lazy relationship access after this point
+        # would fail — keep the build path column-only.
+        await self._uow.commit()
+
         try:
             xlsx_path = await build_intake_results_xlsx_path(
                 intake=intake,

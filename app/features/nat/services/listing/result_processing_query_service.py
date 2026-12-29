@@ -1,7 +1,5 @@
-import asyncio
 from dataclasses import dataclass
 from pathlib import Path
-import tempfile
 from typing import Literal
 from uuid import UUID
 import zipfile
@@ -22,6 +20,10 @@ from app.features.nat.schemas.result_processing import (
     derive_spin_counters,
 )
 from app.features.nat.services.persistence.file_storage import FileStorageService
+from app.features.nat.services.results.execution import (
+    new_results_temp_path,
+    run_isolated_build,
+)
 
 ResultProcessingOutputKind = Literal['aggregated', 'spin_matched']
 ResultProcessingFileResolveStatus = Literal[
@@ -50,6 +52,24 @@ class ResultProcessingFileDescriptor:
 class ResultProcessingFileResolveResult:
     status: ResultProcessingFileResolveStatus
     descriptor: ResultProcessingFileDescriptor | None = None
+
+
+def build_zip_archive_to_temp(files: list[tuple[int, Path]], suffix: str) -> Path:
+    """Pure sync ZIP build; runs in the isolated build process (picklable)."""
+    zip_path = new_results_temp_path(suffix)
+    try:
+        used_names: set[str] = set()
+        with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+            for index, path in files:
+                arcname = path.name
+                if arcname in used_names:
+                    arcname = f'{index}_{arcname}'
+                used_names.add(arcname)
+                zf.write(path, arcname=arcname)
+    except BaseException:
+        zip_path.unlink(missing_ok=True)
+        raise
+    return zip_path
 
 
 class ResultProcessingQueryService:
@@ -176,10 +196,13 @@ class ResultProcessingQueryService:
                 ),
             )
 
-        zip_path = await self._build_zip_archive(
+        # Release the pooled DB connection before the heavy archive build.
+        await self._uow.commit()
+        suffix = '_aggregated.zip' if kind == 'aggregated' else '_spin_matched.zip'
+        zip_path = await run_isolated_build(
+            build_zip_archive_to_temp,
             resolved_files,
-            result_processing_id=result_processing_id,
-            kind=kind,
+            suffix,
         )
         return ResultProcessingFileResolveResult(
             status='ok',
@@ -212,38 +235,6 @@ class ResultProcessingQueryService:
             collected.append((raw_index, raw_path))
         collected.sort(key=lambda item: item[0])
         return collected
-
-    async def _build_zip_archive(
-        self,
-        files: list[tuple[int, Path]],
-        *,
-        result_processing_id: UUID,
-        kind: ResultProcessingOutputKind,
-    ) -> Path:
-        suffix = '_aggregated.zip' if kind == 'aggregated' else '_spin_matched.zip'
-        with tempfile.NamedTemporaryFile(
-            prefix=f'{result_processing_id}',
-            suffix=suffix,
-            delete=False,
-        ) as handle:
-            zip_path = Path(handle.name)
-
-        def _write() -> None:
-            used_names: set[str] = set()
-            with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
-                for index, path in files:
-                    arcname = path.name
-                    if arcname in used_names:
-                        arcname = f'{index}_{arcname}'
-                    used_names.add(arcname)
-                    zf.write(path, arcname=arcname)
-
-        try:
-            await asyncio.to_thread(_write)
-        except Exception:
-            zip_path.unlink(missing_ok=True)
-            raise
-        return zip_path
 
     def _zip_download_filename(
         self,

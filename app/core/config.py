@@ -73,6 +73,10 @@ class Settings(BaseSettings):
     SPIN_AGGREGATED_BASE_DIR: str
     ASSOMI_BASE_DIR: str
     NAT_RESULT_XLSX_MERGE_STAGE_FILES: bool
+    # Time budget for one isolated result-artifact build (XLSX/ZIP), seconds.
+    NAT_RESULTS_BUILD_TIMEOUT_SECONDS: int = Field(default=600, ge=1)
+    # How long a request waits for the single build slot before 503, seconds.
+    NAT_RESULTS_BUILD_QUEUE_TIMEOUT_SECONDS: int = Field(default=10, ge=1)
     nat_upload_date_timezone_env: str = Field(
         validation_alias='NAT_UPLOAD_DATE_TIMEZONE',
     )

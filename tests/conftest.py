@@ -9,6 +9,7 @@ time so module-level Settings singletons can be imported by test modules.
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -145,6 +146,16 @@ def pg_url() -> str:
             time.sleep(0.5)
         else:
             pytest.skip('PostgreSQL container did not become ready in 60s')
+        # Docker Desktop's published-port proxy can lag behind container
+        # readiness; verify the host-side TCP path before handing out the URL.
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection(('127.0.0.1', int(port)), timeout=2):
+                    break
+            except OSError:
+                time.sleep(0.5)
+        else:
+            pytest.skip('PostgreSQL published port not reachable from host in 60s')
         # Disposable local container: skip the flaky asyncpg SSL-upgrade path.
         yield f'postgresql+asyncpg://test:test@127.0.0.1:{port}/test?ssl=disable'
     finally:
