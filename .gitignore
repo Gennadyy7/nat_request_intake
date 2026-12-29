@@ -42,6 +42,7 @@ coverage.xml
 *.cover
 .hypothesis/
 .pytest_cache/
+.ruff_cache/
 
 # Translations
 *.mo
@@ -70,6 +71,8 @@ celerybeat.pid
 # Environments
 .env
 .venv
+# Temporary local compose overrides (dev Keycloak, etc.)
+docker-compose.override.yml
 env/
 venv/
 ENV/

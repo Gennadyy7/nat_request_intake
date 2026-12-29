@@ -1,5 +1,47 @@
 # NAT Request Intake
 
+## Локальный запуск (dev)
+
+Требования: Docker с compose, Poetry. PostgreSQL и Keycloak в dev поднимаются в Docker (в проде — вне Docker, см. серверный `nat-platform` compose).
+
+1. Скопировать `.env.example` в `.env` и отредактировать под среду.
+2. Создать host-каталоги shared-томов (должны быть доступны для записи uid 1000):
+   ```bash
+   mkdir -p ../nat-result-aggregator/app/data/aggregated ./data/assomi
+   ```
+3. **Keycloak обязателен для работы API.** В базовом `docker-compose.yml` сервисы Keycloak закомментированы, но `fastapi_keycloak_middleware` запрашивает публичный ключ realm при первом же запросе (включая `/health`) — без Keycloak API не отвечает ни на один запрос и контейнер становится unhealthy. Поднимите Keycloak временным `docker-compose.override.yml` (сервисы `postgres` + `keycloak` из закомментированного блока базового compose, `Dockerfile.keycloak`, импорт `keycloak/realm-config.json`); файл игнорируется git. Учтите: поставляемый `realm-config.json` описывает только realm — clients/users/roles для полноценной авторизации нужно создать отдельно.
+4. Запуск и проверка:
+   ```bash
+   docker compose up -d --build
+   curl http://127.0.0.1:8000/health
+   ```
+   На некоторых хостах `localhost` (IPv6 `::1`) не доходит до проброшенных портов Docker — используйте `127.0.0.1`.
+5. Агрегатор (`nat-result-aggregator`) поднимается своим compose и требует external-сетей:
+   ```bash
+   docker network create nat_shared_network
+   # nat_request_intake_keycloak_network создаётся compose этого репозитория
+   cd ../nat-result-aggregator
+   cp .env.example .env.real   # отредактировать; KEYCLOAK_ENABLED=false для dev
+   docker compose -f docker-compose.real.yml --env-file .env.real up -d --build
+   curl http://127.0.0.1:8006/spin/health   # readiness Informix
+   ```
+   Миграции схемы выполняет только intake (`alembic upgrade head` в entrypoint `fastapi_app`); у агрегатора собственных миграций нет.
+
+### Порты: dev compose vs серверный nat-platform
+
+| Сервис | Dev (host) | Прод (host) |
+|---|---|---|
+| fastapi_app | 8000 | 8000 |
+| email_poller | 8001 | 8001 |
+| nat_task_status_worker | 8002 | 8002 |
+| nat_batch_notify_worker | 8003 | 8003 |
+| nat_result_aggregator | 8006 | 8004 |
+| assomi_worker | 8004 | 8005 |
+| intake_result_email_worker | 8005 | 8006 |
+| Keycloak | 8080 (override) | вне Docker (`auth-ck.beltelecom.by`) |
+
+Внутри контейнеров адреса сервисов одинаковы в обеих средах (`fastapi_backend:8000`, `spin_service:8002` в dev / `nat_result_aggregator:8004` в проде — задаются env-переменными `BATCH_NOTIFY_URL`/`BATCH_MATCH_SPIN_URL`).
+
 ## Счётчики этапов SPIN и ASSOMI
 
 ### SPIN (`aggregation_tasks`, отдаются в /spin/result-processing и мониторинге)
