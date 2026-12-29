@@ -10,9 +10,9 @@ from email_poller.app.core.config import settings
 from email_poller.app.core.database import db_manager, init_db
 from email_poller.app.core.keycloak_token import KeycloakTokenProvider
 from email_poller.app.core.logging import get_logger, setup_logging
-from email_poller.app.core.nat_client import NatIntakeClient
+from email_poller.app.features.email_monitor.nat_client import NatIntakeClient
 from email_poller.app.features.email_monitor.services.poller import EmailPollService
-from email_poller.app.features.email_reply.service import EmailReplyService
+from email_poller.app.features.email_reply.services.service import EmailReplyService
 
 setup_logging()
 logger = get_logger(__name__)

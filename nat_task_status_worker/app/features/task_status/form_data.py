@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Protocol
 
 from nat_task_status_worker.app.core.config import settings
-from nat_task_status_worker.app.features.task_status.formatting.datetime import (
+from nat_task_status_worker.app.features.task_status.formatting.datetimes import (
     format_task_datetime_for_webapi_value,
 )
 from nat_task_status_worker.app.features.task_status.formatting.region import (

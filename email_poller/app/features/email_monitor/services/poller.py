@@ -17,7 +17,6 @@ from app.features.nat.schemas.intake import IntakeResponse
 from email_poller.app.core.config import settings
 from email_poller.app.core.database import db_manager
 from email_poller.app.core.logging import get_logger
-from email_poller.app.core.nat_client import NatIntakeClient, NatIntakeTransportError
 from email_poller.app.features.email_monitor.imap.client import (
     ImapClientError,
     ImapMailboxClient,
@@ -28,7 +27,11 @@ from email_poller.app.features.email_monitor.imap.parser import (
     parse_rfc822_headers,
     parse_rfc822_message,
 )
-from email_poller.app.features.email_reply.service import EmailReplyService
+from email_poller.app.features.email_monitor.nat_client import (
+    NatIntakeClient,
+    NatIntakeTransportError,
+)
+from email_poller.app.features.email_reply.services.service import EmailReplyService
 
 logger = get_logger(__name__)
 

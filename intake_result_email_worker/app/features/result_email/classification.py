@@ -19,7 +19,7 @@ from intake_result_email_worker.app.features.result_email.messages import (
     STAGE_LABEL_ASSOMI,
     STAGE_LABEL_NAT,
 )
-from intake_result_email_worker.app.features.result_email.types import (
+from intake_result_email_worker.app.features.result_email.schemas import (
     ResultEmailKind,
     ResultEmailStage,
 )

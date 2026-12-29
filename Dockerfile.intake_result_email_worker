@@ -35,7 +35,7 @@ USER appuser
 
 EXPOSE 8005
 
-HEALTHCHECK --interval=5s --timeout=3s --start-period=15s --retries=5 \
-    CMD curl -f http://localhost:8005/health || exit 1
+# Healthcheck is defined per environment in docker-compose (dev and prod
+# use different host ports); no image-level HEALTHCHECK to avoid drift.
 
 CMD ["python", "-m", "intake_result_email_worker.app.main"]
