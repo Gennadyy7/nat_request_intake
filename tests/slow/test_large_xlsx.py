@@ -10,12 +10,11 @@ import time
 from openpyxl import load_workbook
 import pytest
 
-from app.features.nat.services.results.execution import run_isolated_build
 from app.features.nat.services.results.workbook import (
     XLSX_MAX_ROWS_PER_SHEET,
     SheetInput,
-    build_workbook_to_temp,
 )
+from app.features.nat.services.results.xlsx_builder import build_results_xlsx_file
 
 pytestmark = pytest.mark.slow
 
@@ -34,9 +33,8 @@ async def test_1_2m_rows_builds_continuation_sheets(tmp_path: Path) -> None:
     started = time.monotonic()
     destination = None
     try:
-        destination = await run_isolated_build(
-            build_workbook_to_temp,
-            (SheetInput(title='SPIN', source='csv', paths=(source,)),),
+        destination = await build_results_xlsx_file(
+            sheets=(SheetInput(title='SPIN', source='csv', paths=(source,)),),
         )
         elapsed = time.monotonic() - started
         workbook = load_workbook(destination, read_only=True)

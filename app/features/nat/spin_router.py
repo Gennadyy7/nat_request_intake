@@ -2,7 +2,16 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi_keycloak_middleware import get_user
 from pydantic import EmailStr
@@ -233,13 +242,17 @@ async def get_result_processing(
 )
 async def download_aggregated_file(
     result_processing_id: UUID,
+    request: Request,
     _user: Annotated[User, Depends(get_user)],
     query_service: Annotated[
         ResultProcessingQueryService,
         Depends(get_result_processing_query_service),
     ],
 ) -> FileResponse:
-    result = await query_service.resolve_aggregated_file(result_processing_id)
+    result = await query_service.resolve_aggregated_file(
+        result_processing_id,
+        should_cancel=request.is_disconnected,
+    )
     return _file_response_from_resolve_result(
         result,
         result_processing_id=result_processing_id,
@@ -266,13 +279,17 @@ async def download_aggregated_file(
 )
 async def download_spin_matched_file(
     result_processing_id: UUID,
+    request: Request,
     _user: Annotated[User, Depends(get_user)],
     query_service: Annotated[
         ResultProcessingQueryService,
         Depends(get_result_processing_query_service),
     ],
 ) -> FileResponse:
-    result = await query_service.resolve_spin_matched_file(result_processing_id)
+    result = await query_service.resolve_spin_matched_file(
+        result_processing_id,
+        should_cancel=request.is_disconnected,
+    )
     return _file_response_from_resolve_result(
         result,
         result_processing_id=result_processing_id,

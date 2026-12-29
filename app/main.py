@@ -22,6 +22,7 @@ from app.core.keycloak import get_keycloak_config, map_user
 from app.core.logging import get_logger, setup_logging
 from app.features.nat.services.results.execution import (
     BuildBusyError,
+    BuildCancelledError,
     BuildTimeoutError,
     BuildUnavailableError,
     shutdown_build_executor,
@@ -130,6 +131,17 @@ async def build_timeout_handler(
     return JSONResponse(
         status_code=status.HTTP_504_GATEWAY_TIMEOUT,
         content={'detail': 'Result build exceeded its time budget'},
+    )
+
+
+@app.exception_handler(BuildCancelledError)
+async def build_cancelled_handler(
+    request: Request, exc: BuildCancelledError
+) -> JSONResponse:
+    # Client already gone; 499 (nginx convention) is for logs/proxies only.
+    return JSONResponse(
+        status_code=499,
+        content={'detail': 'Client disconnected; result build cancelled'},
     )
 
 

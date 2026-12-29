@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -50,7 +50,12 @@ class IntakeResultsService:
         )
         self._merge_stage_files = merge_stage_files
 
-    async def resolve_download(self, intake_id: UUID) -> IntakeResultsResolveResult:
+    async def resolve_download(
+        self,
+        intake_id: UUID,
+        *,
+        should_cancel: Callable[[], Awaitable[bool]] | None = None,
+    ) -> IntakeResultsResolveResult:
         intake = await self._uow.nat_intakes.get_by_id(intake_id)
         if intake is None:
             return IntakeResultsResolveResult(status='intake_not_found')
@@ -84,6 +89,7 @@ class IntakeResultsService:
                 aggregation_task=aggregation_task,
                 storages=self._storages,
                 merge_stage_files=self._merge_stage_files,
+                should_cancel=should_cancel,
             )
         except IntakeResultsEmptyError:
             return IntakeResultsResolveResult(status='empty')

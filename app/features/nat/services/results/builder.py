@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from app.features.assomi.models import AssomiTask
@@ -22,6 +23,7 @@ async def build_intake_results_xlsx_path(
     aggregation_task: NatResultProcessingTask | None,
     storages: ResultFileStorages,
     merge_stage_files: bool,
+    should_cancel: Callable[[], Awaitable[bool]] | None = None,
 ) -> Path:
     sheet_specs = build_sheet_plan(
         intake=intake,
@@ -36,7 +38,7 @@ async def build_intake_results_xlsx_path(
             'No readable pipeline artifacts available for intake results workbook'
         )
     sheets = tuple(_to_sheet_input(spec, intake) for spec in sheet_specs)
-    return await build_results_xlsx_file(sheets=sheets)
+    return await build_results_xlsx_file(sheets=sheets, should_cancel=should_cancel)
 
 
 def _to_sheet_input(spec: SheetSpec, intake: NatIntake) -> SheetInput:

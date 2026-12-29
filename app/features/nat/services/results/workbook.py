@@ -15,7 +15,6 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.features.nat.services.results.execution import new_results_temp_path
 from app.features.nat.services.results.tabular_loader import (
     iter_application_rows,
     iter_csv_rows,
@@ -35,16 +34,6 @@ class SheetInput:
     paths: tuple[Path, ...] = ()
     inline_rows: tuple[tuple[str, ...], ...] | None = None
     original_filename: str | None = None
-
-
-def build_workbook_to_temp(sheets: Sequence[SheetInput]) -> Path:
-    destination = new_results_temp_path('.xlsx')
-    try:
-        build_workbook_file(sheets, destination)
-    except BaseException:
-        destination.unlink(missing_ok=True)
-        raise
-    return destination
 
 
 def build_workbook_file(

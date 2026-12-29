@@ -1,26 +1,22 @@
 """Isolated execution of heavy result-artifact builds (XLSX, multi-part ZIP).
 
-A single spawned worker process keeps build memory and CPU out of the API
-event loop; an OOM-killed child cannot take the API down (BrokenProcessPool
-is recovered by recreating the pool). A semaphore bounds concurrent builds;
-waiters past the queue timeout get a busy error (503 upstream).
-
-Trade-off: stdlib cannot kill a running pool task, so on build timeout the
-child finishes its current job (bounded by max_workers=1) while the next
-build queues behind it; memory never multiplies.
+Each build runs in a one-shot spawned process; the parent owns the destination
+file and the slot (semaphore). On budget timeout or client disconnect the child
+is terminated, so an abandoned build never blocks the slot for other requests.
+A child that dies on its own (e.g. OOM) surfaces as BuildUnavailableError and
+cannot take the API process down.
 """
 
 import asyncio
 import atexit
-from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor
-from concurrent.futures.process import BrokenProcessPool
-import functools
+from collections.abc import Awaitable, Callable
 import multiprocessing
+from multiprocessing.process import BaseProcess
 import os
 from pathlib import Path
 import tempfile
 import time
+from typing import Protocol, cast
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -29,10 +25,11 @@ logger = get_logger(__name__)
 
 RESULTS_TEMP_DIR = Path(tempfile.gettempdir()) / 'nat-request-intake-results'
 _SWEEP_MAX_AGE_SECONDS = 24 * 3600
-_executor: ProcessPoolExecutor | None = None
+_POLL_SECONDS = 0.5
 # asyncio.Semaphore binds to the loop of first use; keep one per running loop
 # (single stable loop under uvicorn, fresh loops in tests/embedded use).
 _build_gate: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None
+_active_processes: set[BaseProcess] = set()
 
 
 def _get_semaphore() -> asyncio.Semaphore:
@@ -48,11 +45,19 @@ class BuildBusyError(Exception):
 
 
 class BuildTimeoutError(Exception):
-    """The build exceeded its time budget."""
+    """The build exceeded its time budget; the child was terminated."""
+
+
+class BuildCancelledError(Exception):
+    """The client disconnected; the child was terminated."""
 
 
 class BuildUnavailableError(Exception):
-    """The build worker process died (e.g. OOM); pool was recreated."""
+    """The build worker process died on its own (e.g. OOM)."""
+
+
+class BuildExecutionError(Exception):
+    """The build failed in the child and the exception could not be transferred."""
 
 
 def new_results_temp_path(suffix: str) -> Path:
@@ -77,30 +82,63 @@ def sweep_stale_results() -> int:
     return removed
 
 
-def _get_executor() -> ProcessPoolExecutor:
-    global _executor
-    if _executor is None:
-        _executor = ProcessPoolExecutor(
-            max_workers=1,
-            mp_context=multiprocessing.get_context('spawn'),
-        )
-        atexit.register(_reset_executor)
-    return _executor
+class _BuildTarget(Protocol):
+    def __call__(self, *args: object, **kwargs: object) -> object: ...
 
 
-def _reset_executor() -> None:
-    global _executor
-    if _executor is not None:
-        _executor.shutdown(wait=False, cancel_futures=True)
-    _executor = None
+# typeshed aliases multiprocessing.connection.Connection to Any; use a
+# structural protocol instead to keep strict typing.
+class _SendConn(Protocol):
+    def send(self, obj: object) -> None: ...
+    def close(self) -> None: ...
+
+
+def _child_main(
+    send_conn: _SendConn,
+    fn: _BuildTarget,
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+) -> None:
+    try:
+        result = fn(*args, **kwargs)
+        send_conn.send(('ok', result))
+    except BaseException as exc:
+        try:
+            send_conn.send(('err', exc))
+        except Exception:
+            send_conn.send(('err_repr', repr(exc)))
+    finally:
+        send_conn.close()
+
+
+def _terminate_sync(process: BaseProcess) -> None:
+    if process.is_alive():
+        process.terminate()
+        process.join(timeout=5)
+        if process.is_alive():
+            process.kill()
+            process.join(timeout=5)
+    else:
+        process.join(timeout=1)
+
+
+def _terminate_all_sync() -> None:
+    for process in list(_active_processes):
+        _terminate_sync(process)
+    _active_processes.clear()
 
 
 async def shutdown_build_executor() -> None:
-    _reset_executor()
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, _terminate_all_sync)
+
+
+atexit.register(_terminate_all_sync)
 
 
 async def run_isolated_build[**P, T](
     fn: Callable[P, T],
+    should_cancel: Callable[[], Awaitable[bool]] | None,
     /,
     *args: P.args,
     **kwargs: P.kwargs,
@@ -113,18 +151,43 @@ async def run_isolated_build[**P, T](
         )
     except TimeoutError:
         raise BuildBusyError('Result build slot is busy') from None
+
+    loop = asyncio.get_running_loop()
+    ctx = multiprocessing.get_context('spawn')
+    recv_conn, send_conn = ctx.Pipe(duplex=False)
+    process = ctx.Process(
+        target=_child_main,
+        args=(send_conn, fn, args, kwargs),
+        daemon=True,
+    )
     try:
-        loop = asyncio.get_running_loop()
-        job = functools.partial(fn, *args, **kwargs)
-        try:
-            return await asyncio.wait_for(
-                loop.run_in_executor(_get_executor(), job),
-                timeout=settings.NAT_RESULTS_BUILD_TIMEOUT_SECONDS,
+        process.start()
+        send_conn.close()
+        _active_processes.add(process)
+        deadline = loop.time() + settings.NAT_RESULTS_BUILD_TIMEOUT_SECONDS
+        while True:
+            if should_cancel is not None and await should_cancel():
+                raise BuildCancelledError('Client disconnected during result build')
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise BuildTimeoutError('Result build exceeded time budget')
+            has_data = await loop.run_in_executor(
+                None, recv_conn.poll, min(_POLL_SECONDS, remaining)
             )
-        except TimeoutError:
-            raise BuildTimeoutError('Result build exceeded time budget') from None
-        except BrokenProcessPool:
-            _reset_executor()
-            raise BuildUnavailableError('Result build worker died') from None
+            if has_data:
+                payload: object = recv_conn.recv()
+                break
+            if not process.is_alive():
+                raise BuildUnavailableError('Result build worker died')
+        if isinstance(payload, tuple) and len(payload) == 2:
+            kind, value = payload
+            if kind == 'ok':
+                return cast(T, value)
+            if kind == 'err' and isinstance(value, BaseException):
+                raise value
+        raise BuildExecutionError(str(payload))
     finally:
+        _active_processes.discard(process)
+        await loop.run_in_executor(None, _terminate_sync, process)
+        recv_conn.close()
         semaphore.release()

@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -54,22 +55,19 @@ class ResultProcessingFileResolveResult:
     descriptor: ResultProcessingFileDescriptor | None = None
 
 
-def build_zip_archive_to_temp(files: list[tuple[int, Path]], suffix: str) -> Path:
-    """Pure sync ZIP build; runs in the isolated build process (picklable)."""
-    zip_path = new_results_temp_path(suffix)
-    try:
-        used_names: set[str] = set()
-        with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
-            for index, path in files:
-                arcname = path.name
-                if arcname in used_names:
-                    arcname = f'{index}_{arcname}'
-                used_names.add(arcname)
-                zf.write(path, arcname=arcname)
-    except BaseException:
-        zip_path.unlink(missing_ok=True)
-        raise
-    return zip_path
+def build_zip_archive_file(files: list[tuple[int, Path]], destination: Path) -> None:
+    """Pure sync ZIP build; runs in the isolated build process (picklable).
+
+    The parent owns the destination file and removes it on failure/cancel.
+    """
+    used_names: set[str] = set()
+    with zipfile.ZipFile(destination, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+        for index, path in files:
+            arcname = path.name
+            if arcname in used_names:
+                arcname = f'{index}_{arcname}'
+            used_names.add(arcname)
+            zf.write(path, arcname=arcname)
 
 
 class ResultProcessingQueryService:
@@ -142,19 +140,25 @@ class ResultProcessingQueryService:
     async def resolve_aggregated_file(
         self,
         result_processing_id: UUID,
+        *,
+        should_cancel: Callable[[], Awaitable[bool]] | None = None,
     ) -> ResultProcessingFileResolveResult:
         return await self._resolve_output_file(
             result_processing_id,
             kind='aggregated',
+            should_cancel=should_cancel,
         )
 
     async def resolve_spin_matched_file(
         self,
         result_processing_id: UUID,
+        *,
+        should_cancel: Callable[[], Awaitable[bool]] | None = None,
     ) -> ResultProcessingFileResolveResult:
         return await self._resolve_output_file(
             result_processing_id,
             kind='spin_matched',
+            should_cancel=should_cancel,
         )
 
     async def _resolve_output_file(
@@ -162,6 +166,7 @@ class ResultProcessingQueryService:
         result_processing_id: UUID,
         *,
         kind: ResultProcessingOutputKind,
+        should_cancel: Callable[[], Awaitable[bool]] | None = None,
     ) -> ResultProcessingFileResolveResult:
         record = await self._uow.nat_result_processing_tasks.get_list_record_by_id(
             result_processing_id
@@ -199,11 +204,17 @@ class ResultProcessingQueryService:
         # Release the pooled DB connection before the heavy archive build.
         await self._uow.commit()
         suffix = '_aggregated.zip' if kind == 'aggregated' else '_spin_matched.zip'
-        zip_path = await run_isolated_build(
-            build_zip_archive_to_temp,
-            resolved_files,
-            suffix,
-        )
+        zip_path = new_results_temp_path(suffix)
+        try:
+            await run_isolated_build(
+                build_zip_archive_file,
+                should_cancel,
+                resolved_files,
+                zip_path,
+            )
+        except BaseException:
+            zip_path.unlink(missing_ok=True)
+            raise
         return ResultProcessingFileResolveResult(
             status='ok',
             descriptor=ResultProcessingFileDescriptor(

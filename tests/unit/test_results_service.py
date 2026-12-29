@@ -123,3 +123,21 @@ async def test_empty_artifacts_map_to_empty(monkeypatch: pytest.MonkeyPatch) -> 
     result = await _service(uow).resolve_download(uuid4())
     assert result.status == 'empty'
     assert uow.commits == 1
+
+
+async def test_should_cancel_probe_is_forwarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    uow = FakeUow(**_terminal_context())
+    seen: dict[str, Any] = {}
+
+    async def fake_build(**kwargs: Any) -> Path:
+        seen['probe'] = kwargs.get('should_cancel')
+        return Path('result.xlsx')
+
+    async def probe() -> bool:
+        return False
+
+    monkeypatch.setattr(irs, 'build_intake_results_xlsx_path', fake_build)
+    await _service(uow).resolve_download(uuid4(), should_cancel=probe)
+    assert seen['probe'] is probe

@@ -2,7 +2,16 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi_keycloak_middleware import get_user
 from pydantic import EmailStr
@@ -259,13 +268,17 @@ async def get_intake(
 )
 async def download_intake_results(
     intake_id: UUID,
+    request: Request,
     _user: Annotated[User, Depends(get_user)],
     results_service: Annotated[
         IntakeResultsService,
         Depends(get_intake_results_service),
     ],
 ) -> FileResponse:
-    result = await results_service.resolve_download(intake_id)
+    result = await results_service.resolve_download(
+        intake_id,
+        should_cancel=request.is_disconnected,
+    )
     if result.status == 'intake_not_found':
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
